@@ -11,7 +11,7 @@ ENTRY_SEPARATOR = "=========="
 DETAIL_RE = re.compile(
     r"^- Your (?P<kind>Highlight|Note|Bookmark)"
     r"(?: on page (?P<page>[^|]+?))?"
-    r"(?: (?:\| location|at location) (?P<location>[^|]+?))?"
+    r"(?: (?:\| location|at location|on location) (?P<location>[^|]+?))?"
     r"(?: \| Added on (?P<date>.+))?$",
     re.IGNORECASE,
 )

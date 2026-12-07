@@ -22,6 +22,19 @@ def test_added_on_iso():
     assert c.added_on_iso.startswith("2021-05-18T14:18:13")
 
 
+def test_parse_highlight_on_location():
+    txt = (
+        "The Obscene Bird of Night (José Donoso)\n"
+        "- Your Highlight on Location 414-417 | Added on Sunday, 27 September 2026 03:02:56\n"
+        "\nSome text\n==========\n"
+    )
+    c = parse_clippings_text(txt)[0]
+    assert c.kind == "highlight"
+    assert c.location == "414-417"
+    assert c.added_on_iso == "2026-09-27T03:02:56"
+    assert c.text == "Some text"
+
+
 def _clipping(identifier, kind, text, location):
     return Clipping(
         id=identifier,
