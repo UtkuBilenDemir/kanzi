@@ -2586,28 +2586,51 @@
         const deliveryTab = document.createElement('div');
         deliveryTab.id = 'tab-delivery';
         deliveryTab.className = 'tab';
-        deliveryTab.innerHTML = `
-          <h2>Send Zotero attachments to Kindle</h2>
-          <div class="notice">Search title, tag or citekey. Select an item and its PDF or EPUB attachment. Kanzi records a delivery, but only an exact Kindle title you confirm later will be used for automatic matching.</div>
-          <input id="delivery-search" placeholder="Search title, tag or citekey (2+ characters)">
-          <button id="delivery-find">Search Zotero</button>
-          <div id="delivery-results"></div>
-          <h2>Delivery method</h2>
-          <select id="delivery-route"><option value="usb">USB (PDF only)</option><option value="web">Send to Kindle website (PDF/EPUB)</option><option value="smtp">Email to Kindle (SMTP)</option></select>
-          <div class="notice">Website delivery stages the selected files locally and opens Amazon's upload page. You must upload them there. USB requires a connected Kindle. Neither method can guarantee Amazon's displayed book title.</div>
-          <div id="delivery-smtp" style="display:none">
-            <label>SMTP host<input id="delivery-host" placeholder="smtp.example.com"></label>
-            <label>Port<input id="delivery-port" type="number" value="465"></label>
-            <label>Sender (approved by Amazon)<input id="delivery-sender" type="email"></label>
-            <label>Kindle email address<input id="delivery-recipient" type="email"></label>
-            <label>Encryption<select id="delivery-tls"><option value="ssl">TLS (port 465)</option><option value="starttls">STARTTLS (port 587)</option></select></label>
-            <div class="muted">SMTP uses an app password from your OS keyring (service: kanzi.smtp, username: sender address). Kanzi does not store passwords. Install Python's keyring package in the Python environment configured in Settings.</div>
-          </div>
-          <button id="delivery-send">Prepare / send selected</button>
-          <pre id="delivery-status" style="white-space:pre-wrap"></pre>
-          <h2>Delivery register</h2>
-          <div class="muted">After delivery, copy the exact book title from My Clippings.txt here. Recheck all clippings to remap old entries.</div>
-          <div id="delivery-register"></div>`;
+        const deliveryElement = (tag, id, text, parent = deliveryTab) => {
+          const element = document.createElement(tag);
+          if (id) element.id = id;
+          if (text) element.textContent = text;
+          parent.appendChild(element);
+          return element;
+        };
+        deliveryElement('h2', null, 'Send Zotero attachments to Kindle');
+        deliveryElement('div', null, 'Search title, tag or citekey. Select an item and its PDF or EPUB attachment. Kanzi only maps a delivery after you confirm its Kindle title.').className = 'notice';
+        deliveryElement('input', 'delivery-search').placeholder = 'Search title, tag or citekey (2+ characters)';
+        deliveryElement('button', 'delivery-find', 'Search Zotero');
+        deliveryElement('div', 'delivery-results');
+        deliveryElement('h2', null, 'Delivery method');
+        const routeSelect = deliveryElement('select', 'delivery-route');
+        for (const [value, label] of [['usb','USB (PDF only)'], ['web','Send to Kindle website (PDF/EPUB)'], ['smtp','Email to Kindle (SMTP)']]) {
+          const option = deliveryElement('option', null, label, routeSelect);
+          option.value = value;
+        }
+        deliveryElement('div', null, 'Website delivery stages files locally and opens Amazon’s upload page; you must upload them yourself. USB requires a connected Kindle.').className = 'notice';
+        const smtpOptions = deliveryElement('div', 'delivery-smtp');
+        smtpOptions.style.display = 'none';
+        for (const [id, label, placeholder, type] of [
+          ['host','SMTP host','smtp.example.com','text'],
+          ['port','Port','465','number'],
+          ['sender','Sender (approved by Amazon)','','email'],
+          ['recipient','Kindle email address','','email'],
+        ]) {
+          const field = deliveryElement('label', null, label, smtpOptions);
+          const input = deliveryElement('input', `delivery-${id}`, null, field);
+          input.type = type;
+          input.placeholder = placeholder;
+          if (id === 'port') input.value = '465';
+        }
+        const tlsField = deliveryElement('label', null, 'Encryption', smtpOptions);
+        const tlsSelect = deliveryElement('select', 'delivery-tls', null, tlsField);
+        for (const [value, label] of [['ssl','TLS (port 465)'], ['starttls','STARTTLS (port 587)']]) {
+          const option = deliveryElement('option', null, label, tlsSelect);
+          option.value = value;
+        }
+        deliveryElement('div', null, 'SMTP reads an app password from your OS keyring (service: kanzi.smtp, username: sender address). Install Python keyring in the configured Python environment.').className = 'muted';
+        deliveryElement('button', 'delivery-send', 'Prepare / send selected');
+        deliveryElement('pre', 'delivery-status').style.whiteSpace = 'pre-wrap';
+        deliveryElement('h2', null, 'Delivery register');
+        deliveryElement('div', null, 'After delivery, enter the exact title from My Clippings.txt. Recheck all clippings to remap old entries.').className = 'muted';
+        deliveryElement('div', 'delivery-register');
         root.appendChild(deliveryTab);
         deliveryTab.querySelector('#delivery-find').addEventListener('click', () => this.searchDeliveries());
         deliveryTab.querySelector('#delivery-search').addEventListener('keydown', e => {

@@ -396,7 +396,15 @@ var Kanzi = {
     const citekeys = new Map((index?.items || []).map(item =>
       [`${item.library_id}:${item.key}`, item.fields?.citationKey || ""]
     ));
-    const items = await Zotero.Items.getAll();
+    // getAll() requires a library ID in Zotero 7+, so load parent item IDs
+    // across libraries and then resolve them through Zotero's item API.
+    const ids = await Zotero.DB.columnQueryAsync(
+      "SELECT itemID FROM items WHERE itemID NOT IN (SELECT itemID FROM deletedItems) " +
+      "AND itemID NOT IN (SELECT itemID FROM itemAttachments) " +
+      "AND itemID NOT IN (SELECT itemID FROM itemNotes) " +
+      "AND itemID NOT IN (SELECT itemID FROM itemAnnotations)"
+    );
+    const items = await Zotero.Items.getAsync(ids);
     const results = [];
     for (const item of items) {
       if (!item.isRegularItem?.() || item.deleted) continue;
