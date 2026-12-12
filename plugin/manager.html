@@ -222,18 +222,23 @@
         this.plugin = this.io.plugin;
         this.settings = this.io.settings;
         this.data = this.io.data;
+        this.deliverySelection = new Map();
         this.rows = this.conflictRows();
         this.render();
       },
 
       async searchDeliveries() {
         const query = document.getElementById('delivery-search')?.value || '';
+        const collection = document.getElementById('delivery-collection')?.value || '';
         const list = document.getElementById('delivery-results');
         list.textContent = 'Searching Zotero…';
         try {
-          const items = await this.plugin.findDeliveryItems(query);
+          const items = await this.plugin.findDeliveryItems(query, collection);
           list.textContent = '';
-          if (!items.length) { list.textContent = 'No PDF or EPUB attachments found (enter at least two characters).'; return; }
+          if (!items.length) {
+            list.textContent = 'No matching PDF or EPUB attachments found (enter at least two characters in either search field).';
+            return;
+          }
           for (const item of items) {
             const row = document.createElement('div');
             row.className = 'notice';
@@ -242,42 +247,92 @@
             box.type = 'checkbox';
             box.className = 'delivery-choice';
             box.style.width = 'auto';
-            box.dataset.itemId = item.id;
-            box.dataset.itemKey = item.key;
-            box.dataset.libraryId = item.libraryID;
-            label.append(box, document.createTextNode(` ${item.title} · ${item.citekey || item.key} · ${item.tags.join(', ')}`));
+            const key = `${item.libraryID}:${item.key}`;
+            box.dataset.deliveryKey = key;
+            box.checked = this.deliverySelection.has(key);
+            box.addEventListener('change', () => {
+              if (box.checked) {
+                this.deliverySelection.set(key, {
+                  itemID: item.id, itemKey: item.key, libraryID: item.libraryID,
+                  title: item.title, citekey: item.citekey, attachments: item.attachments,
+                  attachmentID: item.attachments[0].id, attachmentKey: item.attachments[0].key,
+                  ...this.deliverySelection.get(key),
+                });
+              } else this.deliverySelection.delete(key);
+              this.refreshDeliverySelection();
+            });
+            label.append(box, document.createTextNode(` ${item.title} · ${item.citekey || item.key}`));
             row.appendChild(label);
-            const select = document.createElement('select');
-            select.className = 'delivery-attachment';
-            for (const attachment of item.attachments) {
-              const option = document.createElement('option');
-              option.value = `${attachment.id}:${attachment.key}`;
-              option.textContent = `${attachment.title || attachment.path.split(/[\\/]/).pop()} (${attachment.ext.toUpperCase()})`;
-              select.appendChild(option);
-            }
-            row.appendChild(select);
+            const path = document.createElement('div');
+            path.className = 'muted';
+            path.textContent = item.collections.join(' · ') || 'No collection';
+            row.appendChild(path);
+            const hint = document.createElement('div');
+            hint.className = 'muted';
+            hint.textContent = `${item.attachments.length} attachment(s) — choose the file in Selected items below`;
+            row.appendChild(hint);
             list.appendChild(row);
           }
         } catch (e) { list.textContent = `Search failed: ${e.message || e}`; }
       },
 
+      refreshDeliverySelection() {
+        const area = document.getElementById('delivery-selection');
+        if (!area) return;
+        area.textContent = '';
+        const heading = document.createElement('div');
+        heading.textContent = `${this.deliverySelection.size} selected — selections stay here when you search again`;
+        area.appendChild(heading);
+        for (const [key, choice] of this.deliverySelection) {
+          const row = document.createElement('div');
+          row.className = 'notice';
+          const title = document.createElement('strong');
+          title.textContent = `${choice.title} · ${choice.citekey || choice.itemKey}`;
+          row.appendChild(title);
+          const remove = document.createElement('button');
+          remove.textContent = 'Remove';
+          remove.addEventListener('click', () => {
+            this.deliverySelection.delete(key);
+            this.refreshDeliverySelection();
+            for (const box of document.querySelectorAll('.delivery-choice')) {
+              if (box.dataset.deliveryKey === key) box.checked = false;
+            }
+          });
+          row.appendChild(remove);
+          for (const attachment of choice.attachments) {
+            const label = document.createElement('label');
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = `attachment-${choice.libraryID}-${choice.itemKey}`;
+            radio.style.width = 'auto';
+            radio.checked = choice.attachmentKey === attachment.key;
+            radio.addEventListener('change', () => {
+              choice.attachmentID = attachment.id;
+              choice.attachmentKey = attachment.key;
+            });
+            label.append(radio, document.createTextNode(
+              ` ${attachment.title || attachment.path.split(/[\\/]/).pop()} (${attachment.ext.toUpperCase()})`
+            ));
+            row.appendChild(label);
+          }
+          area.appendChild(row);
+        }
+      },
+
       async sendDeliveries() {
         const button = document.getElementById('delivery-send');
         const status = document.getElementById('delivery-status');
-        const route = document.getElementById('delivery-route').value;
-        const choices = [...document.querySelectorAll('.delivery-choice:checked')].map(box => {
-          const [attachmentID, attachmentKey] = box.closest('.notice').querySelector('select').value.split(':');
-          return { itemID: Number(box.dataset.itemId), itemKey: box.dataset.itemKey,
-            libraryID: Number(box.dataset.libraryId), attachmentID: Number(attachmentID), attachmentKey };
-        });
+        const route = document.querySelector('input[name="delivery-route"]:checked')?.value;
+        const choices = [...this.deliverySelection.values()];
         if (!choices.length) { status.textContent = 'Select at least one item.'; return; }
         const options = {};
         if (route === 'usb') {
-          options.root = this.plugin.promptForPath('Kindle', 'Path to mounted Kindle root (containing documents):', '');
-          if (!options.root) return;
+          options.root = document.getElementById('delivery-usb-root').value.trim();
+          if (!options.root) { status.textContent = 'Enter the mounted Kindle root path below USB.'; return; }
         } else if (route === 'smtp') {
-          for (const key of ['host', 'port', 'sender', 'recipient', 'tls'])
+          for (const key of ['host', 'port', 'sender', 'recipient'])
             options[key] = document.getElementById(`delivery-${key}`).value.trim();
+          options.tls = document.querySelector('input[name="delivery-tls"]:checked')?.value || 'ssl';
           options.python = this.settings.pythonPath;
         }
         button.disabled = true;
@@ -316,19 +371,20 @@
                 await this.plugin.confirmDelivery(record.id, input.value);
                 this.data.deliveries = await this.plugin.loadDeliveries();
                 this.refreshDeliveries();
-              } catch (e) { alert(e.message || String(e)); }
+              } catch (e) { document.getElementById('delivery-status').textContent = e.message || String(e); }
             });
             row.append(input, button);
           } else {
             const button = document.createElement('button');
             button.textContent = 'Correct title';
             button.addEventListener('click', async () => {
-              if (!confirm('Remove this automatic mapping? Existing Zotero annotations will not be changed until you review another import.')) return;
               try {
                 await this.plugin.unconfirmDelivery(record.id);
                 this.data.deliveries = await this.plugin.loadDeliveries();
                 this.refreshDeliveries();
-              } catch (e) { alert(e.message || String(e)); }
+                document.getElementById('delivery-status').textContent =
+                  'Automatic mapping removed. Existing Zotero annotations are unchanged until you review another import.';
+              } catch (e) { document.getElementById('delivery-status').textContent = e.message || String(e); }
             });
             row.appendChild(button);
           }
@@ -2596,15 +2652,31 @@
         deliveryElement('h2', null, 'Send Zotero attachments to Kindle');
         deliveryElement('div', null, 'Search title, tag or citekey. Select an item and its PDF or EPUB attachment. Kanzi only maps a delivery after you confirm its Kindle title.').className = 'notice';
         deliveryElement('input', 'delivery-search').placeholder = 'Search title, tag or citekey (2+ characters)';
+        deliveryElement('input', 'delivery-collection').placeholder = 'Search collection or subcollection path';
         deliveryElement('button', 'delivery-find', 'Search Zotero');
         deliveryElement('div', 'delivery-results');
+        deliveryElement('h2', null, 'Selected items');
+        deliveryElement('div', 'delivery-selection');
         deliveryElement('h2', null, 'Delivery method');
-        const routeSelect = deliveryElement('select', 'delivery-route');
+        const routeOptions = deliveryElement('div', 'delivery-routes');
         for (const [value, label] of [['usb','USB (PDF only)'], ['web','Send to Kindle website (PDF/EPUB)'], ['smtp','Email to Kindle (SMTP)']]) {
-          const option = deliveryElement('option', null, label, routeSelect);
-          option.value = value;
+          const field = deliveryElement('label', null, null, routeOptions);
+          const radio = deliveryElement('input', null, null, field);
+          radio.type = 'radio';
+          radio.name = 'delivery-route';
+          radio.value = value;
+          radio.style.width = 'auto';
+          radio.checked = value === 'usb';
+          field.appendChild(document.createTextNode(` ${label}`));
+          radio.addEventListener('change', () => {
+            deliveryTab.querySelector('#delivery-usb').style.display = value === 'usb' ? 'block' : 'none';
+            deliveryTab.querySelector('#delivery-smtp').style.display = value === 'smtp' ? 'block' : 'none';
+          });
         }
         deliveryElement('div', null, 'Website delivery stages files locally and opens Amazon’s upload page; you must upload them yourself. USB requires a connected Kindle.').className = 'notice';
+        const usbOptions = deliveryElement('div', 'delivery-usb');
+        const usbField = deliveryElement('label', null, 'Mounted Kindle root path', usbOptions);
+        deliveryElement('input', 'delivery-usb-root', null, usbField).placeholder = '/Volumes/Kindle';
         const smtpOptions = deliveryElement('div', 'delivery-smtp');
         smtpOptions.style.display = 'none';
         for (const [id, label, placeholder, type] of [
@@ -2619,11 +2691,16 @@
           input.placeholder = placeholder;
           if (id === 'port') input.value = '465';
         }
-        const tlsField = deliveryElement('label', null, 'Encryption', smtpOptions);
-        const tlsSelect = deliveryElement('select', 'delivery-tls', null, tlsField);
+        deliveryElement('div', null, 'Encryption', smtpOptions);
         for (const [value, label] of [['ssl','TLS (port 465)'], ['starttls','STARTTLS (port 587)']]) {
-          const option = deliveryElement('option', null, label, tlsSelect);
-          option.value = value;
+          const optionLabel = deliveryElement('label', null, null, smtpOptions);
+          const radio = deliveryElement('input', null, null, optionLabel);
+          radio.type = 'radio';
+          radio.name = 'delivery-tls';
+          radio.value = value;
+          radio.checked = value === 'ssl';
+          radio.style.width = 'auto';
+          optionLabel.appendChild(document.createTextNode(` ${label}`));
         }
         deliveryElement('div', null, 'SMTP reads an app password from your OS keyring (service: kanzi.smtp, username: sender address). Install Python keyring in the configured Python environment.').className = 'muted';
         deliveryElement('button', 'delivery-send', 'Prepare / send selected');
@@ -2633,13 +2710,12 @@
         deliveryElement('div', 'delivery-register');
         root.appendChild(deliveryTab);
         deliveryTab.querySelector('#delivery-find').addEventListener('click', () => this.searchDeliveries());
-        deliveryTab.querySelector('#delivery-search').addEventListener('keydown', e => {
-          if (e.key === 'Enter') this.searchDeliveries();
-        });
-        deliveryTab.querySelector('#delivery-route').addEventListener('change', e => {
-          deliveryTab.querySelector('#delivery-smtp').style.display = e.target.value === 'smtp' ? 'block' : 'none';
-        });
+        for (const field of ['delivery-search', 'delivery-collection'])
+          deliveryTab.querySelector(`#${field}`).addEventListener('keydown', e => {
+            if (e.key === 'Enter') this.searchDeliveries();
+          });
         deliveryTab.querySelector('#delivery-send').addEventListener('click', () => this.sendDeliveries());
+        this.refreshDeliverySelection();
         this.refreshDeliveries();
 
         const artifactsTab = document.createElement('div');

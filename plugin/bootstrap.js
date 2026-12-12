@@ -389,9 +389,10 @@ var Kanzi = {
     };
   },
 
-  async findDeliveryItems(query) {
+  async findDeliveryItems(query, collectionQuery = "") {
     const needle = query.trim().toLocaleLowerCase();
-    if (needle.length < 2) return [];
+    const collectionNeedle = collectionQuery.trim().toLocaleLowerCase();
+    if (needle.length < 2 && collectionNeedle.length < 2) return [];
     const index = await this.readJsonArtifact("zotero-index.json");
     const citekeys = new Map((index?.items || []).map(item =>
       [`${item.library_id}:${item.key}`, item.fields?.citationKey || ""]
@@ -406,12 +407,31 @@ var Kanzi = {
     );
     const items = await Zotero.Items.getAsync(ids);
     const results = [];
+    const collectionPaths = new Map();
+    const getCollectionPath = id => {
+      if (collectionPaths.has(id)) return collectionPaths.get(id);
+      const names = [];
+      const seen = new Set();
+      let current = id;
+      while (current && !seen.has(current)) {
+        seen.add(current);
+        const collection = Zotero.Collections.get(current);
+        if (!collection) break;
+        names.unshift(collection.name || "");
+        current = collection.parentID;
+      }
+      const path = names.join(" / ");
+      collectionPaths.set(id, path);
+      return path;
+    };
     for (const item of items) {
       if (!item.isRegularItem?.() || item.deleted) continue;
       const title = item.getField("title") || "";
       const citekey = citekeys.get(`${item.libraryID}:${item.key}`) || "";
       const tags = (item.getTags?.() || []).map(t => t.tag || "");
-      if (![title, citekey, ...tags].some(value => value.toLocaleLowerCase().includes(needle))) continue;
+      const collections = (item.getCollections?.() || []).map(getCollectionPath).filter(Boolean);
+      if (needle && ![title, citekey, ...tags].some(value => value.toLocaleLowerCase().includes(needle))) continue;
+      if (collectionNeedle && !collections.some(path => path.toLocaleLowerCase().includes(collectionNeedle))) continue;
       const attachments = [];
       for (const id of item.getAttachments()) {
         const attachment = Zotero.Items.get(id);
@@ -424,7 +444,7 @@ var Kanzi = {
       }
       if (attachments.length) results.push({
         id: item.id, key: item.key, libraryID: item.libraryID,
-        title, citekey, tags, attachments,
+        title, citekey, tags, collections, attachments,
       });
       if (results.length >= 100) break;
     }

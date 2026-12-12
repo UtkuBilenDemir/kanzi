@@ -8,10 +8,13 @@ important books first.
 ## Workflow
 
 In Kanzi > **Send to Kindle**, search for a Zotero item by title, tag or
-citekey; tick the desired items, choose one attached PDF/EPUB per item, and
-select a delivery method:
+citekey, and/or filter by collection/subcollection name or path. Searching an
+ancestor collection includes items in its subcollections. Tick the desired
+items; they remain in **Selected items** when you search again. Choose one
+attached PDF/EPUB per item using inline radio buttons and select a delivery
+method using inline radio buttons:
 
-- **USB:** enter the mounted Kindle root path. Kanzi copies PDFs into its
+- **USB:** enter the mounted Kindle root path in the tab. Kanzi copies PDFs into its
   `documents` folder without overwriting. EPUB is deliberately refused for
   USB: use the Amazon conversion routes for EPUB.
 - **Website:** Kanzi stages selected PDFs/EPUBs in its runtime

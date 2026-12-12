@@ -180,7 +180,7 @@ async function testRuntimeExtraction() {
   plugin.rootURI = 'jar:file:///kanzi.xpi!/';
   await plugin.ensureRuntime();
   assert.equal(plugin.runtimeProjectDir, '/profile/kanzi-runtime');
-  assert.equal(writes.length, 13);
+  assert.equal(writes.length, 15);
   assert.ok(writes.some(([path]) => path.endsWith('/src/kindle_zotero_importer/cli.py')));
 }
 
@@ -1020,6 +1020,45 @@ async function testSaveOverrideUsesSourceCount() {
   }
 }
 
+async function testDeliverySearchIncludesSubcollections() {
+  const oldRead = plugin.readJsonArtifact;
+  const oldZotero = bootstrapContext.Zotero;
+  const oldIO = bootstrapContext.IOUtils;
+  const collections = {
+    7: { name: 'Research', parentID: null },
+    8: { name: 'Night birds', parentID: 7 },
+  };
+  const attachments = {
+    21: { deleted: false, key: 'FILE1', getFilePathAsync: async () => '/book.epub',
+      getField: () => 'Book EPUB' },
+  };
+  const items = [{
+    id: 20, key: 'ITEM1', libraryID: 1, deleted: false,
+    isRegularItem: () => true, getField: () => 'Obscene Bird',
+    getTags: () => [{ tag: 'fiction' }], getCollections: () => [8],
+    getAttachments: () => [21],
+  }];
+  plugin.readJsonArtifact = async () => ({ items: [{
+    library_id: 1, key: 'ITEM1', fields: { citationKey: 'donoso1970' },
+  }] });
+  bootstrapContext.Zotero = {
+    DB: { columnQueryAsync: async () => [20] },
+    Items: { getAsync: async () => items, get: id => attachments[id] },
+    Collections: { get: id => collections[id] },
+  };
+  bootstrapContext.IOUtils = { exists: async () => true };
+  try {
+    assert.equal((await plugin.findDeliveryItems('', 'Research')).length, 1);
+    assert.equal((await plugin.findDeliveryItems('donoso1970', 'Night birds')).length, 1);
+    assert.equal((await plugin.findDeliveryItems('fiction', 'Another collection')).length, 0);
+    assert.equal((await plugin.findDeliveryItems('', '')).length, 0);
+  } finally {
+    plugin.readJsonArtifact = oldRead;
+    bootstrapContext.Zotero = oldZotero;
+    bootstrapContext.IOUtils = oldIO;
+  }
+}
+
 testTitleCountsAreAuthoritative();
 testTitleOverviewAndSorting();
 testMappedTargetAndDiscardedClips();
@@ -1027,6 +1066,7 @@ testPendingReviewGrouping();
 testFilterPlanForSelection();
 
 testRuntimeExtraction()
+  .then(testDeliverySearchIncludesSubcollections)
   .then(testPythonPathRecovery)
   .then(testSaveOverrideUsesSourceCount)
   .then(testDiscardClipPersists)
