@@ -465,6 +465,14 @@ var Kanzi = {
       JSON.stringify(payload, null, 2) + "\n");
   },
 
+  deliveryFileName(path) {
+    const name = String(path).split(/[\\/]/).pop();
+    if (!name || !/\.(pdf|epub)$/i.test(name)) {
+      throw new Error("Only local PDF and EPUB files can be sent");
+    }
+    return name;
+  },
+
   async deliverAttachment(choice, route, options = {}) {
     const item = Zotero.Items.get(choice.itemID);
     const attachment = Zotero.Items.get(choice.attachmentID);
@@ -473,11 +481,21 @@ var Kanzi = {
         item.libraryID !== choice.libraryID) throw new Error("Selected Zotero attachment changed");
     const source = await attachment.getFilePathAsync();
     if (!source || !await IOUtils.exists(source)) throw new Error("Attachment file is missing");
-    const ext = source.match(/\.(pdf|epub)$/i)?.[1]?.toLowerCase();
-    if (!ext) throw new Error("Only PDF and EPUB attachments can be sent");
+    const name = this.deliveryFileName(source);
+    const ext = name.split(".").pop().toLowerCase();
     if (route === "usb" && ext !== "pdf")
       throw new Error("Direct USB transfer of EPUB is not supported; use Send to Kindle instead");
-    const name = `${item.key}-${attachment.key}-${Date.now()}.${ext}`;
+    const registry = await this.loadDeliveries();
+    if (route === "web") {
+      const existing = registry.deliveries.find(entry =>
+        entry.route === "web" && entry.status === "pending" &&
+        entry.item_key === item.key && entry.library_id === item.libraryID &&
+        entry.attachment_key === attachment.key &&
+        entry.file_name === name && entry.file_path
+      );
+      if (existing && await IOUtils.exists(existing.file_path))
+        return { record: existing, destination: existing.file_path, reused: true };
+    }
     let destination = "";
     if (route === "usb") {
       const root = options.root?.trim();
@@ -488,7 +506,11 @@ var Kanzi = {
       if (!folder) throw new Error("Select a mounted Kindle root containing a documents folder");
       destination = this.joinPath(folder, name);
     } else if (route === "web" || route === "smtp") {
-      const folder = this.artifactPath("send-to-kindle");
+      // Separate attachment directories prevent same-name collisions while
+      // preserving the Zotero filename Amazon will see.
+      const folder = this.artifactPath(
+        `send-to-kindle/${item.libraryID}-${item.key}-${attachment.key}`
+      );
       await IOUtils.makeDirectory(folder, { createAncestors: true, ignoreExisting: true });
       destination = this.joinPath(folder, name);
     } else throw new Error("Unknown delivery route");
@@ -511,16 +533,14 @@ var Kanzi = {
         smtpAccepted = true;
         await IOUtils.remove(receipt);
       }
-      const registry = await this.loadDeliveries();
       const record = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         route, status: "pending", item_key: item.key, library_id: item.libraryID,
-        attachment_key: attachment.key, file_name: name,
+        attachment_key: attachment.key, file_name: name, file_path: destination,
         prepared_at: new Date().toISOString(), kindle_title: "",
       };
       registry.deliveries.push(record);
       await this.saveDeliveries(registry);
-      if (route === "web") Zotero.launchURL("https://www.amazon.com/sendtokindle");
       return { record, destination };
     } catch (error) {
       if (route === "smtp" && !smtpAccepted) await IOUtils.remove(destination).catch(() => {});

@@ -341,11 +341,13 @@
           for (const choice of choices) {
             try {
               const result = await this.plugin.deliverAttachment(choice, route, options);
-              results.push(`Prepared ${result.record.file_name}: ${result.destination}`);
+              results.push(`${result.reused ? 'Already staged' : 'Prepared'} ${result.record.file_name}: ${result.destination}`);
             } catch (e) { results.push(`Failed ${choice.itemKey}: ${e.message || e}`); }
           }
           status.textContent = results.join('\n') +
-            '\n\nConfirm the exact Kindle title below after delivery. Until then, Kanzi will not automatically map its clippings.';
+            (route === 'web'
+              ? '\n\nFiles are staged, NOT uploaded. Click “Reveal file” below, then upload each file yourself on Amazon’s Send to Kindle website.'
+              : '\n\nConfirm the exact Kindle title below after delivery. Until then, Kanzi will not automatically map its clippings.');
           this.data.deliveries = await this.plugin.loadDeliveries();
           this.refreshDeliveries();
         } finally { button.disabled = false; }
@@ -361,6 +363,14 @@
           const info = document.createElement('div');
           info.textContent = `${record.file_name} · ${record.route} · ${record.status}${record.kindle_title ? ` · ${record.kindle_title}` : ''}`;
           row.appendChild(info);
+          if (record.route === 'web' && record.status === 'pending') {
+            const file = record.file_path ||
+              this.plugin.artifactPath(`send-to-kindle/${record.file_name}`);
+            const reveal = document.createElement('button');
+            reveal.textContent = 'Reveal file for upload';
+            reveal.addEventListener('click', () => this.plugin.revealFile(file));
+            row.appendChild(reveal);
+          }
           if (record.status !== 'confirmed') {
             const input = document.createElement('input');
             input.placeholder = 'Exact title from My Clippings.txt';
@@ -2673,7 +2683,9 @@
             deliveryTab.querySelector('#delivery-smtp').style.display = value === 'smtp' ? 'block' : 'none';
           });
         }
-        deliveryElement('div', null, 'Website delivery stages files locally and opens Amazon’s upload page; you must upload them yourself. USB requires a connected Kindle.').className = 'notice';
+        deliveryElement('div', null, 'Website delivery only stages files locally; it cannot upload them to Amazon. Use “Reveal file for upload” below and upload on Amazon’s website yourself. USB requires a connected Kindle.').className = 'notice';
+        const openWebsite = deliveryElement('button', 'delivery-open-website', 'Open Amazon Send to Kindle');
+        openWebsite.addEventListener('click', () => Zotero.launchURL('https://www.amazon.com/sendtokindle'));
         const usbOptions = deliveryElement('div', 'delivery-usb');
         const usbField = deliveryElement('label', null, 'Mounted Kindle root path', usbOptions);
         deliveryElement('input', 'delivery-usb-root', null, usbField).placeholder = '/Volumes/Kindle';

@@ -18,8 +18,10 @@ method using inline radio buttons:
   `documents` folder without overwriting. EPUB is deliberately refused for
   USB: use the Amazon conversion routes for EPUB.
 - **Website:** Kanzi stages selected PDFs/EPUBs in its runtime
-  `send-to-kindle/` folder and opens Amazon's Send to Kindle page. You must
-  upload the staged files yourself; Kanzi cannot observe the upload result.
+  `send-to-kindle/` folder. Click **Reveal file for upload** for each prepared
+  file and **Open Amazon Send to Kindle**, then upload it yourself. This is a
+  handoff, **not** a website upload or delivery confirmation; Kanzi cannot
+  observe the result.
 - **SMTP:** provide SMTP server, port, approved sender address, Kindle email
   address, and SSL or STARTTLS. The host Python environment needs `keyring`
   installed (`python -m pip install keyring`). Store an SMTP app password with
@@ -37,6 +39,11 @@ mapping takes precedence; a conflicting manual mapping blocks confirmation.
 Duplicate confirmed titles or missing targets cannot silently match another
 item. A failed text-position match on a registered delivery is not retried on
 another attachment. Recheck all clippings to reconsider existing entries.
+Files keep their original Zotero attachment filenames (no Zotero keys or
+timestamps in the visible file name). Kanzi stores the Zotero keys in its
+delivery register instead. Files with the same name from different items are
+staged in separate directories; Kanzi does not overwrite an existing Kindle
+file. Previously staged files are not renamed or removed automatically.
 
 ## Known limits
 

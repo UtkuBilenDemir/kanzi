@@ -7,6 +7,12 @@ vm.runInNewContext(fs.readFileSync('plugin/bootstrap.js', 'utf8'), bootstrapCont
 const plugin = bootstrapContext.Kanzi;
 const maintainImportedAnnotations = plugin.maintainImportedAnnotations;
 
+assert.equal(plugin.deliveryFileName('/Users/reader/Zotero/storage/ABC/Donoso - The Obscene Bird of Night.epub'),
+  'Donoso - The Obscene Bird of Night.epub');
+assert.equal(plugin.deliveryFileName('C:\\Zotero\\storage\\ABC\\Original File.pdf'),
+  'Original File.pdf');
+assert.throws(() => plugin.deliveryFileName('/Zotero/storage/ABC/document.txt'), /PDF and EPUB/);
+
 assert.equal(
   plugin.mergeComments('[r] this is a red note\n\nthis is a red note', ''),
   'this is a red note'
@@ -1059,6 +1065,53 @@ async function testDeliverySearchIncludesSubcollections() {
   }
 }
 
+async function testWebsiteStagesOriginalNameAndReusesPendingCopy() {
+  const originalZotero = bootstrapContext.Zotero;
+  const originalIO = bootstrapContext.IOUtils;
+  const originalArtifact = plugin.artifactPath;
+  const originalJoin = plugin.joinPath;
+  const originalLoad = plugin.loadDeliveries;
+  const originalSave = plugin.saveDeliveries;
+  const copies = [];
+  const present = new Set(['/storage/Original Donoso.epub']);
+  const attachment = {
+    id: 21, key: 'FILE1', parentItemID: 20,
+    getFilePathAsync: async () => '/storage/Original Donoso.epub',
+  };
+  bootstrapContext.Zotero = {
+    Items: { get: id => id === 20
+      ? { id: 20, key: 'ITEM1', libraryID: 1 }
+      : id === 21 ? attachment : null },
+  };
+  bootstrapContext.IOUtils = {
+    exists: async path => present.has(path),
+    makeDirectory: async () => {},
+    copy: async (source, destination) => { copies.push([source, destination]); present.add(destination); },
+  };
+  plugin.artifactPath = path => `/runtime/${path}`;
+  plugin.joinPath = (...parts) => parts.join('/');
+  const registry = { format: 'kanzi.deliveries.v1', deliveries: [] };
+  plugin.loadDeliveries = async () => registry;
+  plugin.saveDeliveries = async () => {};
+  try {
+    const choice = { itemID: 20, itemKey: 'ITEM1', libraryID: 1,
+      attachmentID: 21, attachmentKey: 'FILE1' };
+    const first = await plugin.deliverAttachment(choice, 'web');
+    assert.equal(first.record.file_name, 'Original Donoso.epub');
+    assert.equal(first.destination, '/runtime/send-to-kindle/1-ITEM1-FILE1/Original Donoso.epub');
+    const second = await plugin.deliverAttachment(choice, 'web');
+    assert.equal(second.reused, true);
+    assert.equal(copies.length, 1);
+  } finally {
+    bootstrapContext.Zotero = originalZotero;
+    bootstrapContext.IOUtils = originalIO;
+    plugin.artifactPath = originalArtifact;
+    plugin.joinPath = originalJoin;
+    plugin.loadDeliveries = originalLoad;
+    plugin.saveDeliveries = originalSave;
+  }
+}
+
 testTitleCountsAreAuthoritative();
 testTitleOverviewAndSorting();
 testMappedTargetAndDiscardedClips();
@@ -1067,6 +1120,7 @@ testFilterPlanForSelection();
 
 testRuntimeExtraction()
   .then(testDeliverySearchIncludesSubcollections)
+  .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
   .then(testPythonPathRecovery)
   .then(testSaveOverrideUsesSourceCount)
   .then(testDiscardClipPersists)
