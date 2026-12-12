@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .clippings import clippings_to_jsonable, load_clippings
+from .delivery_registry import confirmed_overrides
 from .epub_position import add_epub_positions
 from .final_plan import FINAL_FORMAT, build_final_writer_plan
 from .import_plan import (
@@ -367,6 +368,8 @@ def _reattempt_failed_with_alternate_attachments(positioned_plan: dict) -> dict:
     retries: list[dict] = []
     upgrade_ids: set[str] = set()
     for item in positioned_plan.get("items", []):
+        if "selected attachment by delivery" in (item.get("problems") or []):
+            continue
         if item.get("status") in retryable:
             pass
         elif item.get("status") == "positioned" and "partial-text-match" in (
@@ -867,6 +870,11 @@ def main(argv: list[str] | None = None) -> int:
             if not prev_clippings_ids and not prev_integrated_ids:
                 is_incremental = False
 
+        registry_path = workdir / "deliveries.json"
+        zotero_index = (
+            build_zotero_index(args.db, args.storage_root)
+            if registry_path.exists() else None
+        )
         discarded_ids = _discarded_clipping_ids(prev_final_plan)
         processable_source_clippings = [
             clipping
@@ -899,6 +907,8 @@ def main(argv: list[str] | None = None) -> int:
                 _ov_for_inc = load_overrides(load_json(str(overrides_path))) if overrides_path.exists() else {}
             except Exception:
                 _ov_for_inc = {}
+            if zotero_index is not None:
+                _ov_for_inc = confirmed_overrides(registry_path, zotero_index, _ov_for_inc)
             changed_override_titles = _changed_override_titles(
                 (prev_final_plan or {}).get("overrides_snapshot"), _ov_for_inc
             )
@@ -963,10 +973,11 @@ def main(argv: list[str] | None = None) -> int:
             if not filtered_list and not deletions_ids:
                 report_progress(15, "Matching titles", "No new highlights — incremental skip")
                 # Still need to generate artifacts for consistency (empty delta)
-                zotero_index = build_zotero_index(args.db, args.storage_root)
+                zotero_index = zotero_index or build_zotero_index(args.db, args.storage_root)
                 overrides = None
                 if overrides_path.exists():
                     overrides = load_overrides(load_json(str(overrides_path)))
+                overrides = confirmed_overrides(registry_path, zotero_index, overrides)
                 clippings = new_clippings
                 matches = build_match_report(
                     processable_clippings, zotero_index, overrides
@@ -982,10 +993,11 @@ def main(argv: list[str] | None = None) -> int:
                 # Will write artifacts below with empty delta
             else:
                 report_progress(8, "Indexing Zotero", "Reading library items and attachments (incremental)")
-                zotero_index = build_zotero_index(args.db, args.storage_root)
+                zotero_index = zotero_index or build_zotero_index(args.db, args.storage_root)
                 overrides = None
                 if overrides_path.exists():
                     overrides = load_overrides(load_json(str(overrides_path)))
+                overrides = confirmed_overrides(registry_path, zotero_index, overrides)
                 # Only the delta clippings go through matching/positioning
                 delta_clippings = {
                     "format": new_clippings.get("format"),
@@ -1023,10 +1035,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # Full re-import
             report_progress(8, "Indexing Zotero", "Reading library items and attachments")
-            zotero_index = build_zotero_index(args.db, args.storage_root)
+            zotero_index = zotero_index or build_zotero_index(args.db, args.storage_root)
             overrides = None
             if overrides_path.exists():
                 overrides = load_overrides(load_json(str(overrides_path)))
+            overrides = confirmed_overrides(registry_path, zotero_index, overrides)
             clippings = new_clippings
             report_progress(15, "Matching titles", "Matching Kindle titles to Zotero items")
             matches = build_match_report(

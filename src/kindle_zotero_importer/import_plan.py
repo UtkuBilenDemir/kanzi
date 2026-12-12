@@ -279,7 +279,8 @@ def _choose_attachment(
             return (
                 attachment,
                 "ready-for-positioning",
-                ["selected attachment by override"],
+                ["selected attachment by delivery" if override.get("delivery")
+                 else "selected attachment by override"],
             )
         if problem:
             return None, "matched-title-attachment-override-unresolved", [problem]

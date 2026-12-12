@@ -226,6 +226,116 @@
         this.render();
       },
 
+      async searchDeliveries() {
+        const query = document.getElementById('delivery-search')?.value || '';
+        const list = document.getElementById('delivery-results');
+        list.textContent = 'Searching Zotero…';
+        try {
+          const items = await this.plugin.findDeliveryItems(query);
+          list.textContent = '';
+          if (!items.length) { list.textContent = 'No PDF or EPUB attachments found (enter at least two characters).'; return; }
+          for (const item of items) {
+            const row = document.createElement('div');
+            row.className = 'notice';
+            const label = document.createElement('label');
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.className = 'delivery-choice';
+            box.style.width = 'auto';
+            box.dataset.itemId = item.id;
+            box.dataset.itemKey = item.key;
+            box.dataset.libraryId = item.libraryID;
+            label.append(box, document.createTextNode(` ${item.title} · ${item.citekey || item.key} · ${item.tags.join(', ')}`));
+            row.appendChild(label);
+            const select = document.createElement('select');
+            select.className = 'delivery-attachment';
+            for (const attachment of item.attachments) {
+              const option = document.createElement('option');
+              option.value = `${attachment.id}:${attachment.key}`;
+              option.textContent = `${attachment.title || attachment.path.split(/[\\/]/).pop()} (${attachment.ext.toUpperCase()})`;
+              select.appendChild(option);
+            }
+            row.appendChild(select);
+            list.appendChild(row);
+          }
+        } catch (e) { list.textContent = `Search failed: ${e.message || e}`; }
+      },
+
+      async sendDeliveries() {
+        const button = document.getElementById('delivery-send');
+        const status = document.getElementById('delivery-status');
+        const route = document.getElementById('delivery-route').value;
+        const choices = [...document.querySelectorAll('.delivery-choice:checked')].map(box => {
+          const [attachmentID, attachmentKey] = box.closest('.notice').querySelector('select').value.split(':');
+          return { itemID: Number(box.dataset.itemId), itemKey: box.dataset.itemKey,
+            libraryID: Number(box.dataset.libraryId), attachmentID: Number(attachmentID), attachmentKey };
+        });
+        if (!choices.length) { status.textContent = 'Select at least one item.'; return; }
+        const options = {};
+        if (route === 'usb') {
+          options.root = this.plugin.promptForPath('Kindle', 'Path to mounted Kindle root (containing documents):', '');
+          if (!options.root) return;
+        } else if (route === 'smtp') {
+          for (const key of ['host', 'port', 'sender', 'recipient', 'tls'])
+            options[key] = document.getElementById(`delivery-${key}`).value.trim();
+          options.python = this.settings.pythonPath;
+        }
+        button.disabled = true;
+        const results = [];
+        try {
+          for (const choice of choices) {
+            try {
+              const result = await this.plugin.deliverAttachment(choice, route, options);
+              results.push(`Prepared ${result.record.file_name}: ${result.destination}`);
+            } catch (e) { results.push(`Failed ${choice.itemKey}: ${e.message || e}`); }
+          }
+          status.textContent = results.join('\n') +
+            '\n\nConfirm the exact Kindle title below after delivery. Until then, Kanzi will not automatically map its clippings.';
+          this.data.deliveries = await this.plugin.loadDeliveries();
+          this.refreshDeliveries();
+        } finally { button.disabled = false; }
+      },
+
+      refreshDeliveries() {
+        const area = document.getElementById('delivery-register');
+        if (!area) return;
+        area.textContent = '';
+        for (const record of [...(this.data.deliveries?.deliveries || [])].reverse()) {
+          const row = document.createElement('div');
+          row.className = 'notice';
+          const info = document.createElement('div');
+          info.textContent = `${record.file_name} · ${record.route} · ${record.status}${record.kindle_title ? ` · ${record.kindle_title}` : ''}`;
+          row.appendChild(info);
+          if (record.status !== 'confirmed') {
+            const input = document.createElement('input');
+            input.placeholder = 'Exact title from My Clippings.txt';
+            const button = document.createElement('button');
+            button.textContent = 'Confirm Kindle title';
+            button.addEventListener('click', async () => {
+              try {
+                await this.plugin.confirmDelivery(record.id, input.value);
+                this.data.deliveries = await this.plugin.loadDeliveries();
+                this.refreshDeliveries();
+              } catch (e) { alert(e.message || String(e)); }
+            });
+            row.append(input, button);
+          } else {
+            const button = document.createElement('button');
+            button.textContent = 'Correct title';
+            button.addEventListener('click', async () => {
+              if (!confirm('Remove this automatic mapping? Existing Zotero annotations will not be changed until you review another import.')) return;
+              try {
+                await this.plugin.unconfirmDelivery(record.id);
+                this.data.deliveries = await this.plugin.loadDeliveries();
+                this.refreshDeliveries();
+              } catch (e) { alert(e.message || String(e)); }
+            });
+            row.appendChild(button);
+          }
+          area.appendChild(row);
+        }
+      },
+
       async chooseAndImport() {
         if (this.running) return;
         try {
@@ -1966,7 +2076,7 @@
 
         const tabs = document.createElement('div');
         tabs.className = 'tabs';
-        const tabNames = [['summary','Summary'],['integrated','Integrated'],['conflicts','Conflicts'],['mappings','Mappings'],['settings','Settings'],['artifacts','Artifacts']];
+        const tabNames = [['summary','Summary'],['integrated','Integrated'],['conflicts','Conflicts'],['mappings','Mappings'],['delivery','Send to Kindle'],['settings','Settings'],['artifacts','Artifacts']];
         for (const [id,label] of tabNames) {
           const btn = document.createElement('div');
           btn.className = 'tab-button' + (id==='summary' ? ' active' : '');
@@ -2472,6 +2582,42 @@
         sForm.appendChild(sNotice);
         settingsTab.appendChild(sForm);
         root.appendChild(settingsTab);
+
+        const deliveryTab = document.createElement('div');
+        deliveryTab.id = 'tab-delivery';
+        deliveryTab.className = 'tab';
+        deliveryTab.innerHTML = `
+          <h2>Send Zotero attachments to Kindle</h2>
+          <div class="notice">Search title, tag or citekey. Select an item and its PDF or EPUB attachment. Kanzi records a delivery, but only an exact Kindle title you confirm later will be used for automatic matching.</div>
+          <input id="delivery-search" placeholder="Search title, tag or citekey (2+ characters)">
+          <button id="delivery-find">Search Zotero</button>
+          <div id="delivery-results"></div>
+          <h2>Delivery method</h2>
+          <select id="delivery-route"><option value="usb">USB (PDF only)</option><option value="web">Send to Kindle website (PDF/EPUB)</option><option value="smtp">Email to Kindle (SMTP)</option></select>
+          <div class="notice">Website delivery stages the selected files locally and opens Amazon's upload page. You must upload them there. USB requires a connected Kindle. Neither method can guarantee Amazon's displayed book title.</div>
+          <div id="delivery-smtp" style="display:none">
+            <label>SMTP host<input id="delivery-host" placeholder="smtp.example.com"></label>
+            <label>Port<input id="delivery-port" type="number" value="465"></label>
+            <label>Sender (approved by Amazon)<input id="delivery-sender" type="email"></label>
+            <label>Kindle email address<input id="delivery-recipient" type="email"></label>
+            <label>Encryption<select id="delivery-tls"><option value="ssl">TLS (port 465)</option><option value="starttls">STARTTLS (port 587)</option></select></label>
+            <div class="muted">SMTP uses an app password from your OS keyring (service: kanzi.smtp, username: sender address). Kanzi does not store passwords. Install Python's keyring package in the Python environment configured in Settings.</div>
+          </div>
+          <button id="delivery-send">Prepare / send selected</button>
+          <pre id="delivery-status" style="white-space:pre-wrap"></pre>
+          <h2>Delivery register</h2>
+          <div class="muted">After delivery, copy the exact book title from My Clippings.txt here. Recheck all clippings to remap old entries.</div>
+          <div id="delivery-register"></div>`;
+        root.appendChild(deliveryTab);
+        deliveryTab.querySelector('#delivery-find').addEventListener('click', () => this.searchDeliveries());
+        deliveryTab.querySelector('#delivery-search').addEventListener('keydown', e => {
+          if (e.key === 'Enter') this.searchDeliveries();
+        });
+        deliveryTab.querySelector('#delivery-route').addEventListener('change', e => {
+          deliveryTab.querySelector('#delivery-smtp').style.display = e.target.value === 'smtp' ? 'block' : 'none';
+        });
+        deliveryTab.querySelector('#delivery-send').addEventListener('click', () => this.sendDeliveries());
+        this.refreshDeliveries();
 
         const artifactsTab = document.createElement('div');
         artifactsTab.id = 'tab-artifacts';

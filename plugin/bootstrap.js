@@ -31,6 +31,8 @@ var Kanzi = {
       "src/kindle_zotero_importer/__main__.py",
       "src/kindle_zotero_importer/cli.py",
       "src/kindle_zotero_importer/clippings.py",
+      "src/kindle_zotero_importer/delivery_registry.py",
+      "src/kindle_zotero_importer/delivery_mail.py",
       "src/kindle_zotero_importer/epub_position.py",
       "src/kindle_zotero_importer/final_plan.py",
       "src/kindle_zotero_importer/import_plan.py",
@@ -383,7 +385,148 @@ var Kanzi = {
       finalPlan: await this.readJsonArtifact("import-plan.final.json"),
       summary: await this.readJsonArtifact("plugin-summary.json"),
       persistentOverrides: await this.readJsonArtifact("match-overrides.json"),
+      deliveries: await this.readJsonArtifact("deliveries.json"),
     };
+  },
+
+  async findDeliveryItems(query) {
+    const needle = query.trim().toLocaleLowerCase();
+    if (needle.length < 2) return [];
+    const index = await this.readJsonArtifact("zotero-index.json");
+    const citekeys = new Map((index?.items || []).map(item =>
+      [`${item.library_id}:${item.key}`, item.fields?.citationKey || ""]
+    ));
+    const items = await Zotero.Items.getAll();
+    const results = [];
+    for (const item of items) {
+      if (!item.isRegularItem?.() || item.deleted) continue;
+      const title = item.getField("title") || "";
+      const citekey = citekeys.get(`${item.libraryID}:${item.key}`) || "";
+      const tags = (item.getTags?.() || []).map(t => t.tag || "");
+      if (![title, citekey, ...tags].some(value => value.toLocaleLowerCase().includes(needle))) continue;
+      const attachments = [];
+      for (const id of item.getAttachments()) {
+        const attachment = Zotero.Items.get(id);
+        if (!attachment || attachment.deleted) continue;
+        const path = await attachment.getFilePathAsync?.();
+        const ext = path?.match(/\.(pdf|epub)$/i)?.[1]?.toLowerCase();
+        if (!ext || !await IOUtils.exists(path)) continue;
+        attachments.push({ id, key: attachment.key, title: attachment.getField("title") || "",
+          path, ext });
+      }
+      if (attachments.length) results.push({
+        id: item.id, key: item.key, libraryID: item.libraryID,
+        title, citekey, tags, attachments,
+      });
+      if (results.length >= 100) break;
+    }
+    return results;
+  },
+
+  async loadDeliveries() {
+    const path = this.artifactPath("deliveries.json");
+    if (!await IOUtils.exists(path)) return { format: "kanzi.deliveries.v1", deliveries: [] };
+    const payload = JSON.parse(await Zotero.File.getContentsAsync(path));
+    if (payload.format !== "kanzi.deliveries.v1" || !Array.isArray(payload.deliveries))
+      throw new Error("Invalid delivery registry; refusing to overwrite it");
+    return payload;
+  },
+
+  async saveDeliveries(payload) {
+    await Zotero.File.putContentsAsync(this.artifactPath("deliveries.json"),
+      JSON.stringify(payload, null, 2) + "\n");
+  },
+
+  async deliverAttachment(choice, route, options = {}) {
+    const item = Zotero.Items.get(choice.itemID);
+    const attachment = Zotero.Items.get(choice.attachmentID);
+    if (!item || !attachment || attachment.parentItemID !== item.id ||
+        item.key !== choice.itemKey || attachment.key !== choice.attachmentKey ||
+        item.libraryID !== choice.libraryID) throw new Error("Selected Zotero attachment changed");
+    const source = await attachment.getFilePathAsync();
+    if (!source || !await IOUtils.exists(source)) throw new Error("Attachment file is missing");
+    const ext = source.match(/\.(pdf|epub)$/i)?.[1]?.toLowerCase();
+    if (!ext) throw new Error("Only PDF and EPUB attachments can be sent");
+    if (route === "usb" && ext !== "pdf")
+      throw new Error("Direct USB transfer of EPUB is not supported; use Send to Kindle instead");
+    const name = `${item.key}-${attachment.key}-${Date.now()}.${ext}`;
+    let destination = "";
+    if (route === "usb") {
+      const root = options.root?.trim();
+      const docs = root && this.joinPath(root, "documents");
+      const docsUpper = root && this.joinPath(root, "Documents");
+      const folder = docs && await IOUtils.exists(docs) ? docs :
+        docsUpper && await IOUtils.exists(docsUpper) ? docsUpper : null;
+      if (!folder) throw new Error("Select a mounted Kindle root containing a documents folder");
+      destination = this.joinPath(folder, name);
+    } else if (route === "web" || route === "smtp") {
+      const folder = this.artifactPath("send-to-kindle");
+      await IOUtils.makeDirectory(folder, { createAncestors: true, ignoreExisting: true });
+      destination = this.joinPath(folder, name);
+    } else throw new Error("Unknown delivery route");
+    if (await IOUtils.exists(destination)) throw new Error(`Destination already exists: ${destination}`);
+    await IOUtils.copy(source, destination);
+    let smtpAccepted = false;
+    try {
+      if (route === "smtp") {
+        const { host, port, sender, recipient, tls } = options;
+        const receipt = destination + ".sent";
+        if (await IOUtils.exists(receipt)) throw new Error("Existing SMTP receipt; refusing to assume delivery");
+        if (!host || !sender || !recipient || !Number.isInteger(Number(port)))
+          throw new Error("SMTP server, port, sender and Kindle address are required");
+        await this.exec(options.python || this.getPythonPath(), [
+          this.joinPath(this.getProjectDir(), "src/kindle_zotero_importer/delivery_mail.py"),
+          destination, host, String(port), sender, recipient, tls || "ssl", receipt,
+        ]);
+        if (!await IOUtils.exists(receipt))
+          throw new Error("SMTP send did not complete; check your SMTP settings and OS keyring");
+        smtpAccepted = true;
+        await IOUtils.remove(receipt);
+      }
+      const registry = await this.loadDeliveries();
+      const record = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        route, status: "pending", item_key: item.key, library_id: item.libraryID,
+        attachment_key: attachment.key, file_name: name,
+        prepared_at: new Date().toISOString(), kindle_title: "",
+      };
+      registry.deliveries.push(record);
+      await this.saveDeliveries(registry);
+      if (route === "web") Zotero.launchURL("https://www.amazon.com/sendtokindle");
+      return { record, destination };
+    } catch (error) {
+      if (route === "smtp" && !smtpAccepted) await IOUtils.remove(destination).catch(() => {});
+      throw error;
+    }
+  },
+
+  async confirmDelivery(id, kindleTitle) {
+    const title = kindleTitle.trim();
+    if (!title) throw new Error("Enter the exact title shown in My Clippings.txt");
+    const registry = await this.loadDeliveries();
+    const record = registry.deliveries.find(entry => entry.id === id);
+    if (!record) throw new Error("Delivery record no longer exists");
+    if (registry.deliveries.some(entry => entry.id !== id &&
+      entry.status === "confirmed" && entry.kindle_title === title))
+      throw new Error("This Kindle title is already registered to another delivery");
+    const manual = await this.loadOverridesFile();
+    if (manual.overrides?.some(entry => entry.clipping_title === title))
+      throw new Error("This title has a manual mapping; remove that mapping before confirming delivery");
+    record.kindle_title = title;
+    record.status = "confirmed";
+    record.confirmed_at = new Date().toISOString();
+    await this.saveDeliveries(registry);
+    return record;
+  },
+
+  async unconfirmDelivery(id) {
+    const registry = await this.loadDeliveries();
+    const record = registry.deliveries.find(entry => entry.id === id);
+    if (!record) throw new Error("Delivery record no longer exists");
+    record.status = "pending";
+    record.kindle_title = "";
+    delete record.confirmed_at;
+    await this.saveDeliveries(registry);
   },
 
   async loadOverridesFile() {

@@ -1,0 +1,51 @@
+# Kindle delivery prototype (feature/kindle-delivery)
+
+This is an experimental branch, not a published release. Build with
+`python scripts/build_plugin.py` and install `dist/kanzi.xpi` in Zotero.
+Keep a backup of the Zotero profile before testing. Do not test delivery to
+important books first.
+
+## Workflow
+
+In Kanzi > **Send to Kindle**, search for a Zotero item by title, tag or
+citekey; tick the desired items, choose one attached PDF/EPUB per item, and
+select a delivery method:
+
+- **USB:** enter the mounted Kindle root path. Kanzi copies PDFs into its
+  `documents` folder without overwriting. EPUB is deliberately refused for
+  USB: use the Amazon conversion routes for EPUB.
+- **Website:** Kanzi stages selected PDFs/EPUBs in its runtime
+  `send-to-kindle/` folder and opens Amazon's Send to Kindle page. You must
+  upload the staged files yourself; Kanzi cannot observe the upload result.
+- **SMTP:** provide SMTP server, port, approved sender address, Kindle email
+  address, and SSL or STARTTLS. The host Python environment needs `keyring`
+  installed (`python -m pip install keyring`). Store an SMTP app password with
+  `python -m keyring set kanzi.smtp YOUR_SENDER_ADDRESS`; Kanzi reads it from
+  the OS keyring and never puts it in settings or on the process command line.
+  An SMTP acceptance receipt is required before Kanzi records the delivery.
+  SMTP acceptance is **not** proof that Amazon delivered the book.
+
+After delivery, inspect `My Clippings.txt` and paste the **exact Kindle
+title** beside the pending record. Nothing is mapped until confirmation.
+Kanzi stores confirmed titles in `deliveries.json` in its private runtime
+directory, with library ID, Zotero item key and attachment key. When importing,
+confirmed records override fuzzy matching and select that attachment. Manual
+mapping takes precedence; a conflicting manual mapping blocks confirmation.
+Duplicate confirmed titles or missing targets cannot silently match another
+item. A failed text-position match on a registered delivery is not retried on
+another attachment. Recheck all clippings to reconsider existing entries.
+
+## Known limits
+
+- Kindle exports a display title in My Clippings, not a stable Zotero or
+  Kindle document ID. Amazon may change the title during conversion. No
+  automatic destination guarantee is possible *before* verifying that title.
+- The website route is a handoff, not an API integration. SMTP needs an
+  Amazon-approved sender and may be blocked by mail-provider attachment limits.
+- Citekey searching relies on Kanzi's latest Zotero index; run an import to
+  refresh it after changing Better BibTeX citekeys.
+- Delivery records are local to this Zotero profile. Back up `deliveries.json`
+  with your Kanzi runtime state.
+- No automatic Kindle detection, file-format conversion for USB, or tracking
+  delivery acknowledgements is implemented. Manual testing in Zotero and on
+  a physical Kindle is required before merging.
