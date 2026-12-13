@@ -33,6 +33,7 @@ var Kanzi = {
       "src/kindle_zotero_importer/clippings.py",
       "src/kindle_zotero_importer/delivery_registry.py",
       "src/kindle_zotero_importer/delivery_mail.py",
+      "src/kindle_zotero_importer/delivery_credentials.py",
       "src/kindle_zotero_importer/epub_position.py",
       "src/kindle_zotero_importer/final_plan.py",
       "src/kindle_zotero_importer/import_plan.py",
@@ -418,6 +419,41 @@ var Kanzi = {
       JSON.stringify(payload, null, 2) + "\n"
     );
     return payload;
+  },
+
+  async saveSMTPPassword(sender, password, pythonPath) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender))
+      throw new Error("Enter the full Private Email sender address first");
+    if (!password || !/^[\x20-\x7e]+$/.test(password))
+      throw new Error("Enter a nonempty ASCII application password");
+    const secretFile = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    secretFile.initWithPath(this.artifactPath("smtp-secret"));
+    secretFile.createUnique(Ci.nsIFile.NORMAL_FILE_TYPE, 0o600);
+    secretFile.permissions = 0o600;
+    const statusPath = this.artifactPath(
+      `smtp-keychain-${Date.now()}-${Math.random().toString(36).slice(2)}.json`
+    );
+    try {
+      const stream = Cc["@mozilla.org/network/file-output-stream;1"]
+        .createInstance(Ci.nsIFileOutputStream);
+      stream.init(secretFile, 0x02, 0o600, 0);
+      try {
+        stream.write(password, password.length);
+      } finally {
+        stream.close();
+      }
+      await this.exec(pythonPath || this.getPythonPath(), [
+        this.artifactPath("src/kindle_zotero_importer/delivery_credentials.py"),
+        sender, secretFile.path, statusPath,
+      ]).catch(() => {});
+      const status = await this.readJsonArtifact(statusPath);
+      if (!status?.stored)
+        throw new Error(status?.error || "Could not verify the app password in macOS Keychain");
+      return true;
+    } finally {
+      await IOUtils.remove(secretFile.path).catch(() => {});
+      await IOUtils.remove(statusPath).catch(() => {});
+    }
   },
 
   async findDeliveryItems(query, collectionQuery = "") {

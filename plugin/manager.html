@@ -2740,8 +2740,8 @@
           radio.style.width = 'auto';
           optionLabel.appendChild(document.createTextNode(` ${label}`));
         }
-        deliveryElement('div', null, 'Private Email uses mail.privateemail.com, port 465 with SSL. Enter your approved sender and Kindle address here. The app password must be stored in macOS Keychain under service kanzi.smtp and the sender address. Kanzi never saves the password in this form.').className = 'muted';
-        const saveSMTP = deliveryElement('button', 'delivery-save-smtp', 'Save email settings');
+        deliveryElement('div', null, 'Private Email uses mail.privateemail.com, port 465 with SSL. Enter your approved sender and Kindle address here. Store the Private Email application password in macOS Keychain using the control below. Kanzi does not keep it in settings.').className = 'muted';
+        const saveSMTP = deliveryElement('button', 'delivery-save-smtp', 'Save email settings', smtpOptions);
         saveSMTP.addEventListener('click', async () => {
           const settings = {};
           for (const key of ['host', 'port', 'sender', 'recipient'])
@@ -2753,6 +2753,26 @@
               'Email settings saved. No email was sent. Store the app password in macOS Keychain before sending.';
           } catch (error) {
             document.getElementById('delivery-status').textContent = error.message || String(error);
+          }
+        });
+        const passwordField = deliveryElement('label', null, 'Private Email application password', smtpOptions);
+        const passwordInput = deliveryElement('input', 'delivery-app-password', null, passwordField);
+        passwordInput.type = 'password';
+        passwordInput.autocomplete = 'off';
+        const savePassword = deliveryElement('button', 'delivery-save-password', 'Save app password in Keychain', smtpOptions);
+        savePassword.addEventListener('click', async () => {
+          const sender = document.getElementById('delivery-sender').value.trim();
+          const password = passwordInput.value;
+          passwordInput.value = '';
+          savePassword.disabled = true;
+          const status = document.getElementById('delivery-status');
+          try {
+            await this.plugin.saveSMTPPassword(sender, password, this.settings.pythonPath);
+            status.textContent = 'App password verified in macOS Keychain. No email was sent.';
+          } catch (error) {
+            status.textContent = `Keychain setup failed: ${error.message || error}. No email was sent.`;
+          } finally {
+            savePassword.disabled = false;
           }
         });
         deliveryElement('button', 'delivery-send', 'Prepare / send selected');

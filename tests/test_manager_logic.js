@@ -186,7 +186,7 @@ async function testRuntimeExtraction() {
   plugin.rootURI = 'jar:file:///kanzi.xpi!/';
   await plugin.ensureRuntime();
   assert.equal(plugin.runtimeProjectDir, '/profile/kanzi-runtime');
-  assert.equal(writes.length, 15);
+  assert.equal(writes.length, 16);
   assert.ok(writes.some(([path]) => path.endsWith('/src/kindle_zotero_importer/cli.py')));
 }
 
@@ -1259,6 +1259,51 @@ async function testSMTPSettingsDoNotStoreSecrets() {
   }
 }
 
+async function testAppPasswordUsesPrivateFileAndNotProcessArguments() {
+  const oldCc = bootstrapContext.Cc;
+  const oldCi = bootstrapContext.Ci;
+  const oldIO = bootstrapContext.IOUtils;
+  const oldArtifact = plugin.artifactPath;
+  const oldExec = plugin.exec;
+  const oldRead = plugin.readJsonArtifact;
+  const removed = [];
+  let written = '';
+  const file = {
+    path: '/runtime/smtp-secret-unique',
+    initWithPath: () => {},
+    createUnique: (_type, permissions) => assert.equal(permissions, 0o600),
+  };
+  bootstrapContext.Ci = { nsIFile: { NORMAL_FILE_TYPE: 0 }, nsIFileOutputStream: {} };
+  bootstrapContext.Cc = {
+    '@mozilla.org/file/local;1': { createInstance: () => file },
+    '@mozilla.org/network/file-output-stream;1': { createInstance: () => ({
+      init: () => {},
+      write: (secret, length) => { written = secret; assert.equal(length, secret.length); },
+      close: () => {},
+    }) },
+  };
+  bootstrapContext.IOUtils = { remove: async path => removed.push(path) };
+  plugin.artifactPath = path => `/runtime/${path}`;
+  plugin.readJsonArtifact = async () => ({ stored: true });
+  plugin.exec = async (_python, args) => {
+    assert.ok(!JSON.stringify(args).includes('one-time-secret'));
+    assert.equal(args[1], 'sender@example.org');
+    assert.equal(args[2], file.path);
+  };
+  try {
+    await plugin.saveSMTPPassword('sender@example.org', 'one-time-secret', '/python');
+    assert.equal(written, 'one-time-secret');
+    assert.ok(removed.includes(file.path));
+  } finally {
+    bootstrapContext.Cc = oldCc;
+    bootstrapContext.Ci = oldCi;
+    bootstrapContext.IOUtils = oldIO;
+    plugin.artifactPath = oldArtifact;
+    plugin.exec = oldExec;
+    plugin.readJsonArtifact = oldRead;
+  }
+}
+
 testTitleCountsAreAuthoritative();
 testTitleOverviewAndSorting();
 testMappedTargetAndDiscardedClips();
@@ -1272,6 +1317,7 @@ testRuntimeExtraction()
   .then(testSMTPFailureShowsMailerDiagnostic)
   .then(testWebsiteOpensDefaultBrowserOnMac)
   .then(testSMTPSettingsDoNotStoreSecrets)
+  .then(testAppPasswordUsesPrivateFileAndNotProcessArguments)
   .then(testPythonPathRecovery)
   .then(testSaveOverrideUsesSourceCount)
   .then(testDiscardClipPersists)

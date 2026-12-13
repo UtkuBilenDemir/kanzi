@@ -24,9 +24,10 @@ method using inline radio buttons:
   observe the result.
 - **SMTP:** provide SMTP server, port, approved sender address, Kindle email
   address, and SSL or STARTTLS. The host Python environment needs `keyring`
-  installed (`python -m pip install keyring`). Store an SMTP app password with
-  `python -m keyring set kanzi.smtp YOUR_SENDER_ADDRESS`; Kanzi reads it from
-  the OS keyring and never puts it in settings or on the process command line.
+  installed. Enter the application password in Kanzi and click **Save app
+  password in Keychain**. Kanzi transfers it through a temporary mode-0600
+  file removed immediately, without putting the secret in settings or on
+  the process command line.
   An SMTP acceptance receipt is required before Kanzi records the delivery.
   SMTP acceptance is **not** proof that Amazon delivered the book.
   SMTP reads the original Zotero attachment directly. It does not create a
@@ -38,14 +39,8 @@ third-party apps** and create an application password for the sender mailbox.
 In Amazon **Manage Your Content and Devices > Preferences > Personal Document
 Settings**, find your `@kindle.com` address and approve the Private Email
 sender. Enter both addresses in Kanzi and click **Save email settings**; this
-persists only non-secret fields. To store the app password in macOS Keychain
-using Kanzi's configured Python (never put it in a chat or a shell argument):
-
-```sh
-"/Users/ubd/Library/Application Support/Zotero/Profiles/xb938tz2.default/kanzi-runtime/.venv/bin/python" -m keyring set kanzi.smtp 'YOUR_SENDER_ADDRESS'
-```
-
-The command prompts for the password privately. Do a single small test send
+persists only non-secret fields. Then save the app password separately using
+**Save app password in Keychain**. Do a single small test send
 after setup and verify receipt on the Kindle before bulk delivery.
 
 After delivery, inspect `My Clippings.txt` and paste the **exact Kindle
