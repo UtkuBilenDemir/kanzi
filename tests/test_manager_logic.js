@@ -1265,7 +1265,7 @@ async function testAppPasswordUsesPrivateFileAndNotProcessArguments() {
   const oldIO = bootstrapContext.IOUtils;
   const oldArtifact = plugin.artifactPath;
   const oldExec = plugin.exec;
-  const oldRead = plugin.readJsonArtifact;
+  const oldZotero = bootstrapContext.Zotero;
   const removed = [];
   let written = '';
   const file = {
@@ -1284,7 +1284,12 @@ async function testAppPasswordUsesPrivateFileAndNotProcessArguments() {
   };
   bootstrapContext.IOUtils = { remove: async path => removed.push(path) };
   plugin.artifactPath = path => `/runtime/${path}`;
-  plugin.readJsonArtifact = async () => ({ stored: true });
+  bootstrapContext.Zotero = { File: {
+    getContentsAsync: async path => {
+      assert.match(path, /^\/runtime\/smtp-keychain-[^/]+\.json$/);
+      return JSON.stringify({ stored: true });
+    },
+  } };
   plugin.exec = async (_python, args) => {
     assert.ok(!JSON.stringify(args).includes('one-time-secret'));
     assert.equal(args[1], 'sender@example.org');
@@ -1300,7 +1305,7 @@ async function testAppPasswordUsesPrivateFileAndNotProcessArguments() {
     bootstrapContext.IOUtils = oldIO;
     plugin.artifactPath = oldArtifact;
     plugin.exec = oldExec;
-    plugin.readJsonArtifact = oldRead;
+    bootstrapContext.Zotero = oldZotero;
   }
 }
 

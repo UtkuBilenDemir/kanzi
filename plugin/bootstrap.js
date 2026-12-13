@@ -446,7 +446,9 @@ var Kanzi = {
         this.artifactPath("src/kindle_zotero_importer/delivery_credentials.py"),
         sender, secretFile.path, statusPath,
       ]).catch(() => {});
-      const status = await this.readJsonArtifact(statusPath);
+      // statusPath is already absolute; readJsonArtifact expects a path
+      // relative to the runtime directory.
+      const status = JSON.parse(await Zotero.File.getContentsAsync(statusPath));
       if (!status?.stored)
         throw new Error(status?.error || "Could not verify the app password in macOS Keychain");
       return true;
