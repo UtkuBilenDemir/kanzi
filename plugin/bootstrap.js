@@ -473,6 +473,20 @@ var Kanzi = {
     return name;
   },
 
+  async openSendToKindleWebsite() {
+    const url = "https://www.amazon.com/sendtokindle/";
+    // A chrome dialog's Zotero.launchURL() has proved unreliable on macOS.
+    // macOS `open` delegates to the configured default browser directly.
+    if (Services.appinfo.OS === "Darwin") {
+      await this.exec("/usr/bin/open", [url]);
+    } else if (typeof Zotero.launchURL === "function") {
+      Zotero.launchURL(url);
+    } else {
+      throw new Error("Unable to launch a browser from Zotero");
+    }
+    return url;
+  },
+
   async deliverAttachment(choice, route, options = {}) {
     const item = Zotero.Items.get(choice.itemID);
     const attachment = Zotero.Items.get(choice.attachmentID);

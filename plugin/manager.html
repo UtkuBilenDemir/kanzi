@@ -2685,7 +2685,19 @@
         }
         deliveryElement('div', null, 'Website delivery only stages files locally; it cannot upload them to Amazon. Use “Reveal file for upload” below and upload on Amazon’s website yourself. USB requires a connected Kindle.').className = 'notice';
         const openWebsite = deliveryElement('button', 'delivery-open-website', 'Open Amazon Send to Kindle');
-        openWebsite.addEventListener('click', () => Zotero.launchURL('https://www.amazon.com/sendtokindle'));
+        openWebsite.addEventListener('click', async () => {
+          const status = document.getElementById('delivery-status');
+          try {
+            await this.plugin.openSendToKindleWebsite();
+            status.textContent = 'Asked your default browser to open Amazon. You must upload the staged files yourself.';
+          } catch (error) {
+            status.textContent = `Could not open Amazon: ${error.message || error}. Use the link below instead.`;
+          }
+        });
+        const websiteLink = deliveryElement('a', 'delivery-website-link', 'https://www.amazon.com/sendtokindle/');
+        websiteLink.href = 'https://www.amazon.com/sendtokindle/';
+        websiteLink.style.display = 'block';
+        websiteLink.style.margin = '8px 0';
         const usbOptions = deliveryElement('div', 'delivery-usb');
         const usbField = deliveryElement('label', null, 'Mounted Kindle root path', usbOptions);
         deliveryElement('input', 'delivery-usb-root', null, usbField).placeholder = '/Volumes/Kindle';

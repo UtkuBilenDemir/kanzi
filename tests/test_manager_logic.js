@@ -1112,6 +1112,21 @@ async function testWebsiteStagesOriginalNameAndReusesPendingCopy() {
   }
 }
 
+async function testWebsiteOpensDefaultBrowserOnMac() {
+  const previousServices = bootstrapContext.Services;
+  const previousExec = plugin.exec;
+  const calls = [];
+  bootstrapContext.Services = { appinfo: { OS: 'Darwin' } };
+  plugin.exec = async (...args) => { calls.push(args); };
+  try {
+    assert.equal(await plugin.openSendToKindleWebsite(), 'https://www.amazon.com/sendtokindle/');
+    assert.deepEqual(calls, [['/usr/bin/open', ['https://www.amazon.com/sendtokindle/']]]);
+  } finally {
+    bootstrapContext.Services = previousServices;
+    plugin.exec = previousExec;
+  }
+}
+
 testTitleCountsAreAuthoritative();
 testTitleOverviewAndSorting();
 testMappedTargetAndDiscardedClips();
@@ -1121,6 +1136,7 @@ testFilterPlanForSelection();
 testRuntimeExtraction()
   .then(testDeliverySearchIncludesSubcollections)
   .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
+  .then(testWebsiteOpensDefaultBrowserOnMac)
   .then(testPythonPathRecovery)
   .then(testSaveOverrideUsesSourceCount)
   .then(testDiscardClipPersists)
