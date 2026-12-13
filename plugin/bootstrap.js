@@ -550,7 +550,7 @@ var Kanzi = {
         docsUpper && await IOUtils.exists(docsUpper) ? docsUpper : null;
       if (!folder) throw new Error("Select a mounted Kindle root containing a documents folder");
       destination = this.joinPath(folder, name);
-    } else if (route === "web" || route === "smtp") {
+    } else if (route === "web") {
       // Separate attachment directories prevent same-name collisions while
       // preserving the Zotero filename Amazon will see.
       const folder = this.artifactPath(
@@ -558,14 +558,21 @@ var Kanzi = {
       );
       await IOUtils.makeDirectory(folder, { createAncestors: true, ignoreExisting: true });
       destination = this.joinPath(folder, name);
+    } else if (route === "smtp") {
+      // Email the Zotero attachment directly. A prior website staging copy
+      // must never block sending or be mistaken for the current attachment.
+      destination = source;
     } else throw new Error("Unknown delivery route");
-    if (await IOUtils.exists(destination)) throw new Error(`Destination already exists: ${destination}`);
-    await IOUtils.copy(source, destination);
-    let smtpAccepted = false;
+    if (route !== "smtp") {
+      if (await IOUtils.exists(destination)) throw new Error(`Destination already exists: ${destination}`);
+      await IOUtils.copy(source, destination);
+    }
     try {
       if (route === "smtp") {
         const { host, port, sender, recipient, tls } = options;
-        const receipt = destination + ".sent";
+        const receipt = this.artifactPath(
+          `smtp-receipt-${Date.now()}-${Math.random().toString(36).slice(2)}.sent`
+        );
         if (await IOUtils.exists(receipt)) throw new Error("Existing SMTP receipt; refusing to assume delivery");
         if (!host || !sender || !recipient || !Number.isInteger(Number(port)))
           throw new Error("SMTP server, port, sender and Kindle address are required");
@@ -575,8 +582,7 @@ var Kanzi = {
         ]);
         if (!await IOUtils.exists(receipt))
           throw new Error("SMTP send did not complete; check your SMTP settings and OS keyring");
-        smtpAccepted = true;
-        await IOUtils.remove(receipt);
+        await IOUtils.remove(receipt).catch(() => {});
       }
       const record = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -588,7 +594,6 @@ var Kanzi = {
       await this.saveDeliveries(registry);
       return { record, destination };
     } catch (error) {
-      if (route === "smtp" && !smtpAccepted) await IOUtils.remove(destination).catch(() => {});
       throw error;
     }
   },

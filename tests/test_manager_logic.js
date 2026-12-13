@@ -1112,6 +1112,58 @@ async function testWebsiteStagesOriginalNameAndReusesPendingCopy() {
   }
 }
 
+async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
+  const oldZotero = bootstrapContext.Zotero;
+  const oldIO = bootstrapContext.IOUtils;
+  const oldArtifact = plugin.artifactPath;
+  const oldJoin = plugin.joinPath;
+  const oldLoad = plugin.loadDeliveries;
+  const oldSave = plugin.saveDeliveries;
+  const oldExec = plugin.exec;
+  const source = '/storage/Original Donoso.epub';
+  const files = new Set([source,
+    '/runtime/send-to-kindle/1-ITEM1-FILE1/Original Donoso.epub']);
+  const copies = [];
+  let mailedPath = null;
+  bootstrapContext.Zotero = { Items: { get: id => id === 20
+    ? { id: 20, key: 'ITEM1', libraryID: 1 }
+    : { id: 21, key: 'FILE1', parentItemID: 20, getFilePathAsync: async () => source } } };
+  bootstrapContext.IOUtils = {
+    exists: async path => files.has(path),
+    copy: async (...args) => copies.push(args),
+    remove: async path => files.delete(path),
+  };
+  plugin.artifactPath = path => `/runtime/${path}`;
+  plugin.joinPath = (...parts) => parts.join('/');
+  plugin.loadDeliveries = async () => ({ format: 'kanzi.deliveries.v1', deliveries: [] });
+  plugin.saveDeliveries = async () => {};
+  plugin.exec = async (_python, args) => {
+    mailedPath = args[1];
+    files.add(args.at(-1)); // Python wrote the receipt after SMTP acceptance.
+  };
+  try {
+    const result = await plugin.deliverAttachment({
+      itemID: 20, itemKey: 'ITEM1', libraryID: 1,
+      attachmentID: 21, attachmentKey: 'FILE1',
+    }, 'smtp', {
+      python: '/python', host: 'mail.privateemail.com', port: 465,
+      sender: 'reader@example.org', recipient: 'reader@kindle.com', tls: 'ssl',
+    });
+    assert.equal(mailedPath, source);
+    assert.equal(result.record.file_name, 'Original Donoso.epub');
+    assert.equal(copies.length, 0);
+    assert.ok(files.has(source));
+  } finally {
+    bootstrapContext.Zotero = oldZotero;
+    bootstrapContext.IOUtils = oldIO;
+    plugin.artifactPath = oldArtifact;
+    plugin.joinPath = oldJoin;
+    plugin.loadDeliveries = oldLoad;
+    plugin.saveDeliveries = oldSave;
+    plugin.exec = oldExec;
+  }
+}
+
 async function testWebsiteOpensDefaultBrowserOnMac() {
   const previousServices = bootstrapContext.Services;
   const previousExec = plugin.exec;
@@ -1163,6 +1215,7 @@ testFilterPlanForSelection();
 testRuntimeExtraction()
   .then(testDeliverySearchIncludesSubcollections)
   .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
+  .then(testSMTPSendsOriginalEvenWhenWebsiteCopyExists)
   .then(testWebsiteOpensDefaultBrowserOnMac)
   .then(testSMTPSettingsDoNotStoreSecrets)
   .then(testPythonPathRecovery)

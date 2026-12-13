@@ -29,6 +29,8 @@ method using inline radio buttons:
   the OS keyring and never puts it in settings or on the process command line.
   An SMTP acceptance receipt is required before Kanzi records the delivery.
   SMTP acceptance is **not** proof that Amazon delivered the book.
+  SMTP reads the original Zotero attachment directly. It does not create a
+  second staged file and is not blocked by copies from the website route.
 
 For Namecheap Private Email, Kanzi defaults to `mail.privateemail.com`,
 port `465`, SSL. In Private Email settings, enable SMTP under **Connect
