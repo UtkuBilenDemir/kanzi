@@ -1089,7 +1089,11 @@ async function testWebsiteStagesOriginalNameAndReusesPendingCopy() {
     copy: async (source, destination) => { copies.push([source, destination]); present.add(destination); },
   };
   plugin.artifactPath = path => `/runtime/${path}`;
-  plugin.joinPath = (...parts) => parts.join('/');
+  plugin.joinPath = (...parts) => {
+    if (parts.slice(1).some(part => part.includes('/')))
+      throw new Error('PathUtils.join refuses an appended path containing a slash');
+    return parts.join('/');
+  };
   const registry = { format: 'kanzi.deliveries.v1', deliveries: [] };
   plugin.loadDeliveries = async () => registry;
   plugin.saveDeliveries = async () => {};
@@ -1117,6 +1121,7 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
   const oldIO = bootstrapContext.IOUtils;
   const oldArtifact = plugin.artifactPath;
   const oldJoin = plugin.joinPath;
+  const oldProjectDir = plugin.getProjectDir;
   const oldLoad = plugin.loadDeliveries;
   const oldSave = plugin.saveDeliveries;
   const oldExec = plugin.exec;
@@ -1133,11 +1138,17 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
     copy: async (...args) => copies.push(args),
     remove: async path => files.delete(path),
   };
-  plugin.artifactPath = path => `/runtime/${path}`;
-  plugin.joinPath = (...parts) => parts.join('/');
+  plugin.getProjectDir = () => '/runtime';
+  plugin.artifactPath = oldArtifact;
+  plugin.joinPath = (...parts) => {
+    if (parts.slice(1).some(part => part.includes('/')))
+      throw new Error('PathUtils.join refuses an appended path containing a slash');
+    return parts.join('/');
+  };
   plugin.loadDeliveries = async () => ({ format: 'kanzi.deliveries.v1', deliveries: [] });
   plugin.saveDeliveries = async () => {};
   plugin.exec = async (_python, args) => {
+    assert.equal(args[0], '/runtime/src/kindle_zotero_importer/delivery_mail.py');
     mailedPath = args[1];
     files.add(args.at(-1)); // Python wrote the receipt after SMTP acceptance.
   };
@@ -1158,6 +1169,7 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
     bootstrapContext.IOUtils = oldIO;
     plugin.artifactPath = oldArtifact;
     plugin.joinPath = oldJoin;
+    plugin.getProjectDir = oldProjectDir;
     plugin.loadDeliveries = oldLoad;
     plugin.saveDeliveries = oldSave;
     plugin.exec = oldExec;

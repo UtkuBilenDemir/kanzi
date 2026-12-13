@@ -577,7 +577,7 @@ var Kanzi = {
         if (!host || !sender || !recipient || !Number.isInteger(Number(port)))
           throw new Error("SMTP server, port, sender and Kindle address are required");
         await this.exec(options.python || this.getPythonPath(), [
-          this.joinPath(this.getProjectDir(), "src/kindle_zotero_importer/delivery_mail.py"),
+          this.artifactPath("src/kindle_zotero_importer/delivery_mail.py"),
           destination, host, String(port), sender, recipient, tls || "ssl", receipt,
         ]);
         if (!await IOUtils.exists(receipt))
