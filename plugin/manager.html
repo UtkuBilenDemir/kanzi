@@ -351,6 +351,7 @@
               const result = await this.plugin.deliverAttachment(choice, route, options);
               sent++;
               results.push(`${route === 'smtp' ? 'SMTP accepted' : result.reused ? 'Already staged' : 'Prepared'} ${result.record.file_name}: ${result.destination}`);
+              if (result.tagWarning) results.push(result.tagWarning);
             } catch (e) {
               failed++;
               results.push(`Failed ${choice.itemKey}: ${e.message || e}`);
@@ -361,7 +362,7 @@
               ? '\n\nNothing was sent or prepared.'
               : route === 'web'
                 ? '\n\nFiles are staged, NOT uploaded. Click “Reveal file” below, then upload each file yourself on Amazon’s Send to Kindle website.'
-                : '\n\nConfirm the exact Kindle title below after delivery. Until then, Kanzi will not automatically map its clippings.');
+                : '\n\nKanzi tagged sent Zotero items “kindle”. When you import clippings, it will use the sent attachment for unambiguous title matches; only ambiguous titles need review.');
           this.data.deliveries = await this.plugin.loadDeliveries();
           this.refreshDeliveries();
         } finally { button.disabled = false; }
@@ -386,6 +387,15 @@
             row.appendChild(reveal);
           }
           if (record.status !== 'confirmed') {
+            let controls = row;
+            if (record.route === 'smtp') {
+              const details = document.createElement('details');
+              const summary = document.createElement('summary');
+              summary.textContent = 'Fix title match (only if needed)';
+              details.appendChild(summary);
+              row.appendChild(details);
+              controls = details;
+            }
             const input = document.createElement('input');
             input.placeholder = 'Exact title from My Clippings.txt';
             const button = document.createElement('button');
@@ -397,7 +407,7 @@
                 this.refreshDeliveries();
               } catch (e) { document.getElementById('delivery-status').textContent = e.message || String(e); }
             });
-            row.append(input, button);
+            controls.append(input, button);
           } else {
             const button = document.createElement('button');
             button.textContent = 'Correct title';
@@ -2674,7 +2684,7 @@
           return element;
         };
         deliveryElement('h2', null, 'Send Zotero attachments to Kindle');
-        deliveryElement('div', null, 'Search title, tag or citekey. Select an item and its PDF or EPUB attachment. Kanzi only maps a delivery after you confirm its Kindle title.').className = 'notice';
+        deliveryElement('div', null, 'Search title, tag or citekey. Select an item and its PDF or EPUB attachment. Sent items receive the kindle tag. Kanzi automatically matches unambiguous new clippings to the sent attachment.').className = 'notice';
         deliveryElement('input', 'delivery-search').placeholder = 'Search title, tag or citekey (2+ characters)';
         deliveryElement('input', 'delivery-collection').placeholder = 'Search collection or subcollection path';
         deliveryElement('button', 'delivery-find', 'Search Zotero');

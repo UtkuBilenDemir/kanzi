@@ -32,6 +32,14 @@ method using inline radio buttons:
   SMTP acceptance is **not** proof that Amazon delivered the book.
   SMTP reads the original Zotero attachment directly. It does not create a
   second staged file and is not blocked by copies from the website route.
+  Kanzi tags the parent Zotero item `kindle` after SMTP acceptance; opening the
+  manager also backfills this tag for earlier recorded SMTP sends. Website
+  staging is not tagged as delivered.
+  On later imports, Kanzi binds a clipping title to the sent attachment only
+  when it exactly matches the normalized Zotero title or filename stem and
+  every clipping under that title is dated after the send. Duplicate sends of
+  the same attachment are safe; different attachments sharing a Kindle title
+  remain unresolved for review. No title entry is required for routine sends.
 
 For Namecheap Private Email, Kanzi defaults to `mail.privateemail.com`,
 port `465`, SSL. In Private Email settings, enable SMTP under **Connect

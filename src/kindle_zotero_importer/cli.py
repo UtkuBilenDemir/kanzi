@@ -908,7 +908,9 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 _ov_for_inc = {}
             if zotero_index is not None:
-                _ov_for_inc = confirmed_overrides(registry_path, zotero_index, _ov_for_inc)
+                _ov_for_inc = confirmed_overrides(
+                    registry_path, zotero_index, _ov_for_inc, processable_clippings
+                )
             changed_override_titles = _changed_override_titles(
                 (prev_final_plan or {}).get("overrides_snapshot"), _ov_for_inc
             )
@@ -977,7 +979,9 @@ def main(argv: list[str] | None = None) -> int:
                 overrides = None
                 if overrides_path.exists():
                     overrides = load_overrides(load_json(str(overrides_path)))
-                overrides = confirmed_overrides(registry_path, zotero_index, overrides)
+                overrides = confirmed_overrides(
+                    registry_path, zotero_index, overrides, processable_clippings
+                )
                 clippings = new_clippings
                 matches = build_match_report(
                     processable_clippings, zotero_index, overrides
@@ -997,7 +1001,9 @@ def main(argv: list[str] | None = None) -> int:
                 overrides = None
                 if overrides_path.exists():
                     overrides = load_overrides(load_json(str(overrides_path)))
-                overrides = confirmed_overrides(registry_path, zotero_index, overrides)
+                overrides = confirmed_overrides(
+                    registry_path, zotero_index, overrides, processable_clippings
+                )
                 # Only the delta clippings go through matching/positioning
                 delta_clippings = {
                     "format": new_clippings.get("format"),
@@ -1039,7 +1045,9 @@ def main(argv: list[str] | None = None) -> int:
             overrides = None
             if overrides_path.exists():
                 overrides = load_overrides(load_json(str(overrides_path)))
-            overrides = confirmed_overrides(registry_path, zotero_index, overrides)
+            overrides = confirmed_overrides(
+                registry_path, zotero_index, overrides, processable_clippings
+            )
             clippings = new_clippings
             report_progress(15, "Matching titles", "Matching Kindle titles to Zotero items")
             matches = build_match_report(

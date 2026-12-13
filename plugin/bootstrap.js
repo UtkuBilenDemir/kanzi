@@ -368,6 +368,8 @@ var Kanzi = {
     }
     const settings = await this.getRuntimeSettings();
     const data = await this.loadManagerData();
+    // Also cover SMTP sends made before the tagging feature existed.
+    await this.tagDeliveredItems(data.deliveries?.deliveries || []);
     const io = { plugin: this, settings, data };
     this.managerWindow = this.getMainWindow().openDialog(
       "chrome://kanzi/content/manager.html",
@@ -534,6 +536,32 @@ var Kanzi = {
       JSON.stringify(payload, null, 2) + "\n");
   },
 
+  async tagDeliveredItem(record) {
+    if (!["smtp", "usb"].includes(record.route)) return;
+    const item = await Zotero.Items.getByLibraryAndKeyAsync(
+      record.library_id, record.item_key
+    );
+    if (!item) throw new Error("Delivered Zotero item no longer exists");
+    const attachments = await item.getAttachments();
+    const attachment = attachments.map(id => Zotero.Items.get(id))
+      .find(entry => entry?.key === record.attachment_key);
+    if (!attachment) throw new Error("Delivered Zotero attachment no longer belongs to the item");
+    if (!item.getTags().some(tag => tag.tag.toLocaleLowerCase() === "kindle")) {
+      item.addTag("kindle");
+      await item.saveTx();
+    }
+  },
+
+  async tagDeliveredItems(records) {
+    for (const record of records) {
+      try {
+        await this.tagDeliveredItem(record);
+      } catch (error) {
+        Zotero.debug(`Kanzi: could not tag delivered item: ${error.message || error}`);
+      }
+    }
+  },
+
   deliveryFileName(path) {
     const name = String(path).split(/[\\/]/).pop();
     if (!name || !/\.(pdf|epub)$/i.test(name)) {
@@ -643,7 +671,15 @@ var Kanzi = {
       };
       registry.deliveries.push(record);
       await this.saveDeliveries(registry);
-      return { record, destination };
+      let tagWarning = "";
+      try {
+        await this.tagDeliveredItem(record);
+      } catch (error) {
+        // The mail has already been accepted. Do not report the send as
+        // failed: that would encourage an accidental duplicate delivery.
+        tagWarning = `Sent, but could not add the kindle tag: ${error.message || error}`;
+      }
+      return { record, destination, tagWarning };
     } catch (error) {
       throw error;
     }

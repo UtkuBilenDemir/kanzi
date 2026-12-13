@@ -63,6 +63,48 @@ def test_pending_does_not_map_and_manual_precedence(tmp_path):
     assert confirmed_overrides(path, _index(), manual) == manual
 
 
+def test_smtp_auto_maps_new_exact_title_to_sent_attachment(tmp_path):
+    path = tmp_path / "deliveries.json"
+    record = _record(status="pending", route="smtp", kindle_title="",
+                     prepared_at="2026-12-13T10:00:00+00:00",
+                     file_name="Shared name.pdf")
+    _write(path, [record])
+    clippings = {"clippings": [
+        {"title": "Shared Name", "added_on_iso": "2026-12-14T11:00:00"}
+    ]}
+    overrides = confirmed_overrides(path, _index(), None, clippings)
+    assert overrides["Shared Name"] == {
+        "zotero_item_id": 20, "attachment_key": "FILEB", "delivery": True,
+    }
+
+
+def test_smtp_does_not_remap_old_or_ambiguous_clippings(tmp_path):
+    path = tmp_path / "deliveries.json"
+    record = _record(status="pending", route="smtp", kindle_title="",
+                     prepared_at="2026-12-13T10:00:00+00:00",
+                     file_name="Shared name.pdf")
+    _write(path, [record])
+    old = {"clippings": [
+        {"title": "Shared name", "added_on_iso": "2025-01-01T10:00:00"}
+    ]}
+    assert confirmed_overrides(path, _index(), None, old) == {}
+    unknown_date = {"clippings": [{"title": "Shared name"}]}
+    assert confirmed_overrides(path, _index(), None, unknown_date) == {}
+    new = {"clippings": [
+        {"title": "Shared name", "added_on_iso": "2026-12-14T11:00:00"}
+    ]}
+    _write(path, [record, record])  # repeated sends of same file are safe
+    assert confirmed_overrides(path, _index(), None, new)["Shared name"]["attachment_key"] == "FILEB"
+    _write(path, [record, {**record, "item_key": "ITEMA", "attachment_key": "FILEA"}])
+    assert confirmed_overrides(path, _index(), None, new)["Shared name"] == {
+        "zotero_key": "kanzi-unresolved-delivery",
+    }
+    _write(path, [record])
+    assert confirmed_overrides(path, _index(), {"Shared name": {"zotero_key": "ITEMA"}}, new) == {
+        "Shared name": {"zotero_key": "ITEMA"},
+    }
+
+
 def test_invalid_registry_is_not_silently_discarded(tmp_path):
     path = tmp_path / "deliveries.json"
     path.write_text("{}")

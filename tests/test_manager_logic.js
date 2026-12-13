@@ -1217,6 +1217,39 @@ async function testSMTPFailureShowsMailerDiagnostic() {
   }
 }
 
+async function testDeliveredTagsOnlyAcceptedItemsAndBackfillsPriorSends() {
+  const oldZotero = bootstrapContext.Zotero;
+  const tags = [];
+  const item = {
+    getAttachments: () => [21],
+    getTags: () => tags.map(tag => ({ tag })),
+    addTag: tag => tags.push(tag),
+    saveTx: async () => {},
+  };
+  bootstrapContext.Zotero = {
+    Items: {
+      getByLibraryAndKeyAsync: async (libraryID, key) =>
+        libraryID === 1 && key === 'ITEM1' ? item : null,
+      get: id => id === 21 ? { key: 'FILE1' } : null,
+    },
+    debug: () => {},
+  };
+  const record = {
+    route: 'smtp', status: 'pending', library_id: 1,
+    item_key: 'ITEM1', attachment_key: 'FILE1',
+  };
+  try {
+    await plugin.tagDeliveredItems([{ ...record, route: 'web' }, record, record]);
+    assert.deepEqual(tags, ['kindle']);
+    await assert.rejects(() => plugin.tagDeliveredItem({
+      ...record, attachment_key: 'OTHER',
+    }), /no longer belongs/);
+    assert.deepEqual(tags, ['kindle']);
+  } finally {
+    bootstrapContext.Zotero = oldZotero;
+  }
+}
+
 async function testWebsiteOpensDefaultBrowserOnMac() {
   const previousServices = bootstrapContext.Services;
   const previousExec = plugin.exec;
@@ -1320,6 +1353,7 @@ testRuntimeExtraction()
   .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
   .then(testSMTPSendsOriginalEvenWhenWebsiteCopyExists)
   .then(testSMTPFailureShowsMailerDiagnostic)
+  .then(testDeliveredTagsOnlyAcceptedItemsAndBackfillsPriorSends)
   .then(testWebsiteOpensDefaultBrowserOnMac)
   .then(testSMTPSettingsDoNotStoreSecrets)
   .then(testAppPasswordUsesPrivateFileAndNotProcessArguments)
