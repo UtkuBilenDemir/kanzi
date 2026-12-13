@@ -334,6 +334,12 @@
             options[key] = document.getElementById(`delivery-${key}`).value.trim();
           options.tls = document.querySelector('input[name="delivery-tls"]:checked')?.value || 'ssl';
           options.python = this.settings.pythonPath;
+          try {
+            this.data.smtpSettings = await this.plugin.saveSMTPSettings(options);
+          } catch (error) {
+            status.textContent = error.message || String(error);
+            return;
+          }
         }
         button.disabled = true;
         const results = [];
@@ -2713,7 +2719,7 @@
           const input = deliveryElement('input', `delivery-${id}`, null, field);
           input.type = type;
           input.placeholder = placeholder;
-          if (id === 'port') input.value = '465';
+          input.value = this.data.smtpSettings?.[id] || (id === 'port' ? '465' : '');
         }
         deliveryElement('div', null, 'Encryption', smtpOptions);
         for (const [value, label] of [['ssl','TLS (port 465)'], ['starttls','STARTTLS (port 587)']]) {
@@ -2722,11 +2728,25 @@
           radio.type = 'radio';
           radio.name = 'delivery-tls';
           radio.value = value;
-          radio.checked = value === 'ssl';
+          radio.checked = value === (this.data.smtpSettings?.tls || 'ssl');
           radio.style.width = 'auto';
           optionLabel.appendChild(document.createTextNode(` ${label}`));
         }
-        deliveryElement('div', null, 'SMTP reads an app password from your OS keyring (service: kanzi.smtp, username: sender address). Install Python keyring in the configured Python environment.').className = 'muted';
+        deliveryElement('div', null, 'Private Email uses mail.privateemail.com, port 465 with SSL. Enter your approved sender and Kindle address here. The app password must be stored in macOS Keychain under service kanzi.smtp and the sender address. Kanzi never saves the password in this form.').className = 'muted';
+        const saveSMTP = deliveryElement('button', 'delivery-save-smtp', 'Save email settings');
+        saveSMTP.addEventListener('click', async () => {
+          const settings = {};
+          for (const key of ['host', 'port', 'sender', 'recipient'])
+            settings[key] = document.getElementById(`delivery-${key}`).value.trim();
+          settings.tls = document.querySelector('input[name="delivery-tls"]:checked')?.value || 'ssl';
+          try {
+            this.data.smtpSettings = await this.plugin.saveSMTPSettings(settings);
+            document.getElementById('delivery-status').textContent =
+              'Email settings saved. No email was sent. Store the app password in macOS Keychain before sending.';
+          } catch (error) {
+            document.getElementById('delivery-status').textContent = error.message || String(error);
+          }
+        });
         deliveryElement('button', 'delivery-send', 'Prepare / send selected');
         deliveryElement('pre', 'delivery-status').style.whiteSpace = 'pre-wrap';
         deliveryElement('h2', null, 'Delivery register');

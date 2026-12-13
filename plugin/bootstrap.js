@@ -386,7 +386,38 @@ var Kanzi = {
       summary: await this.readJsonArtifact("plugin-summary.json"),
       persistentOverrides: await this.readJsonArtifact("match-overrides.json"),
       deliveries: await this.readJsonArtifact("deliveries.json"),
+      smtpSettings: await this.loadSMTPSettings(),
     };
+  },
+
+  async loadSMTPSettings() {
+    const saved = await this.readJsonArtifact("smtp-settings.json");
+    return {
+      host: saved?.host || "mail.privateemail.com",
+      port: saved?.port || 465,
+      tls: saved?.tls || "ssl",
+      sender: saved?.sender || "",
+      recipient: saved?.recipient || "",
+    };
+  },
+
+  async saveSMTPSettings(settings) {
+    const { host, port, tls, sender, recipient } = settings;
+    if (!host || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) ||
+        !/^[^\s@]+@kindle\.com$/i.test(recipient) ||
+        !Number.isInteger(Number(port)) ||
+        Number(port) < 1 || Number(port) > 65535 ||
+        !["ssl", "starttls"].includes(tls)) {
+      throw new Error("Enter a valid server, port, sender and Kindle email address");
+    }
+    // Only non-secret values belong in this file. The app password stays in
+    // the operating system keyring under service kanzi.smtp.
+    const payload = { host, port: Number(port), tls, sender, recipient };
+    await Zotero.File.putContentsAsync(
+      this.artifactPath("smtp-settings.json"),
+      JSON.stringify(payload, null, 2) + "\n"
+    );
+    return payload;
   },
 
   async findDeliveryItems(query, collectionQuery = "") {

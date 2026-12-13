@@ -1127,6 +1127,33 @@ async function testWebsiteOpensDefaultBrowserOnMac() {
   }
 }
 
+async function testSMTPSettingsDoNotStoreSecrets() {
+  const oldArtifact = plugin.artifactPath;
+  const oldZotero = bootstrapContext.Zotero;
+  const writes = [];
+  plugin.artifactPath = name => `/runtime/${name}`;
+  bootstrapContext.Zotero = {
+    File: { putContentsAsync: async (path, data) => writes.push([path, data]) },
+  };
+  try {
+    const saved = await plugin.saveSMTPSettings({
+      host: 'mail.privateemail.com', port: '465', tls: 'ssl',
+      sender: 'reader@example.org', recipient: 'reader@kindle.com',
+      password: 'must-not-be-saved',
+    });
+    assert.equal(saved.port, 465);
+    assert.equal(writes[0][0], '/runtime/smtp-settings.json');
+    assert.ok(!writes[0][1].includes('must-not-be-saved'));
+    await assert.rejects(() => plugin.saveSMTPSettings({
+      host: 'mail.privateemail.com', port: 465, tls: 'ssl',
+      sender: 'reader@example.org', recipient: 'not-kindle@example.org',
+    }), /valid server/);
+  } finally {
+    plugin.artifactPath = oldArtifact;
+    bootstrapContext.Zotero = oldZotero;
+  }
+}
+
 testTitleCountsAreAuthoritative();
 testTitleOverviewAndSorting();
 testMappedTargetAndDiscardedClips();
@@ -1137,6 +1164,7 @@ testRuntimeExtraction()
   .then(testDeliverySearchIncludesSubcollections)
   .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
   .then(testWebsiteOpensDefaultBrowserOnMac)
+  .then(testSMTPSettingsDoNotStoreSecrets)
   .then(testPythonPathRecovery)
   .then(testSaveOverrideUsesSourceCount)
   .then(testDiscardClipPersists)
