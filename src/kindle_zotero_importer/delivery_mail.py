@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from email.message import EmailMessage
+import json
 from pathlib import Path
 import smtplib
 import ssl
@@ -60,8 +61,25 @@ def main() -> None:
     parser.add_argument("recipient")
     parser.add_argument("tls", choices=("ssl", "starttls"))
     parser.add_argument("receipt", type=Path)
+    parser.add_argument("error_output", type=Path)
     args = parser.parse_args()
-    send(args.path, args.host, args.port, args.sender, args.recipient, args.tls, args.receipt)
+    try:
+        send(args.path, args.host, args.port, args.sender, args.recipient, args.tls, args.receipt)
+    except Exception as error:
+        # Zotero's process runner only reports "python failed" for nonzero
+        # exits. Write a diagnostic beside the receipt; never include secrets.
+        if isinstance(error, smtplib.SMTPAuthenticationError):
+            message = "SMTP rejected the credentials. Check the Private Email application password in macOS Keychain."
+        elif isinstance(error, smtplib.SMTPRecipientsRefused):
+            message = "SMTP rejected the Kindle recipient address."
+        elif isinstance(error, RuntimeError) and "keyring" in str(error).lower():
+            message = str(error)
+        else:
+            message = f"{type(error).__name__}: {str(error)[:350]}"
+        args.error_output.write_text(
+            json.dumps({"error": message}) + "\n", encoding="utf-8"
+        )
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

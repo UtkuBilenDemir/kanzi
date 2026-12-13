@@ -573,13 +573,26 @@ var Kanzi = {
         const receipt = this.artifactPath(
           `smtp-receipt-${Date.now()}-${Math.random().toString(36).slice(2)}.sent`
         );
+        const errorOutput = receipt + ".error.json";
         if (await IOUtils.exists(receipt)) throw new Error("Existing SMTP receipt; refusing to assume delivery");
         if (!host || !sender || !recipient || !Number.isInteger(Number(port)))
           throw new Error("SMTP server, port, sender and Kindle address are required");
-        await this.exec(options.python || this.getPythonPath(), [
-          this.artifactPath("src/kindle_zotero_importer/delivery_mail.py"),
-          destination, host, String(port), sender, recipient, tls || "ssl", receipt,
-        ]);
+        try {
+          await this.exec(options.python || this.getPythonPath(), [
+            this.artifactPath("src/kindle_zotero_importer/delivery_mail.py"),
+            destination, host, String(port), sender, recipient, tls || "ssl",
+            receipt, errorOutput,
+          ]);
+        } catch (error) {
+          let reason = error.message || String(error);
+          if (await IOUtils.exists(errorOutput)) {
+            try {
+              const details = JSON.parse(await Zotero.File.getContentsAsync(errorOutput));
+              reason = details.error || reason;
+            } catch (_parseError) {}
+          }
+          throw new Error(reason);
+        }
         if (!await IOUtils.exists(receipt))
           throw new Error("SMTP send did not complete; check your SMTP settings and OS keyring");
         await IOUtils.remove(receipt).catch(() => {});

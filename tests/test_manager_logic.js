@@ -1150,7 +1150,7 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
   plugin.exec = async (_python, args) => {
     assert.equal(args[0], '/runtime/src/kindle_zotero_importer/delivery_mail.py');
     mailedPath = args[1];
-    files.add(args.at(-1)); // Python wrote the receipt after SMTP acceptance.
+    files.add(args.at(-2)); // Python wrote the receipt after SMTP acceptance.
   };
   try {
     const result = await plugin.deliverAttachment({
@@ -1172,6 +1172,47 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
     plugin.getProjectDir = oldProjectDir;
     plugin.loadDeliveries = oldLoad;
     plugin.saveDeliveries = oldSave;
+    plugin.exec = oldExec;
+  }
+}
+
+async function testSMTPFailureShowsMailerDiagnostic() {
+  const oldZotero = bootstrapContext.Zotero;
+  const oldIO = bootstrapContext.IOUtils;
+  const oldArtifact = plugin.artifactPath;
+  const oldProjectDir = plugin.getProjectDir;
+  const oldLoad = plugin.loadDeliveries;
+  const oldExec = plugin.exec;
+  bootstrapContext.Zotero = {
+    Items: { get: id => id === 20
+      ? { id: 20, key: 'ITEM1', libraryID: 1 }
+      : { id: 21, key: 'FILE1', parentItemID: 20,
+        getFilePathAsync: async () => '/storage/Book.epub' } },
+    File: { getContentsAsync: async () => JSON.stringify({
+      error: 'No SMTP password in the OS keyring',
+    }) },
+  };
+  bootstrapContext.IOUtils = {
+    exists: async path => path === '/storage/Book.epub' || path.endsWith('.error.json'),
+  };
+  plugin.getProjectDir = () => '/runtime';
+  plugin.artifactPath = oldArtifact;
+  plugin.loadDeliveries = async () => ({ format: 'kanzi.deliveries.v1', deliveries: [] });
+  plugin.exec = async () => { throw new Error('python failed'); };
+  try {
+    await assert.rejects(() => plugin.deliverAttachment({
+      itemID: 20, itemKey: 'ITEM1', libraryID: 1,
+      attachmentID: 21, attachmentKey: 'FILE1',
+    }, 'smtp', {
+      python: '/python', host: 'mail.privateemail.com', port: 465,
+      sender: 'reader@example.org', recipient: 'reader@kindle.com', tls: 'ssl',
+    }), /No SMTP password in the OS keyring/);
+  } finally {
+    bootstrapContext.Zotero = oldZotero;
+    bootstrapContext.IOUtils = oldIO;
+    plugin.artifactPath = oldArtifact;
+    plugin.getProjectDir = oldProjectDir;
+    plugin.loadDeliveries = oldLoad;
     plugin.exec = oldExec;
   }
 }
@@ -1228,6 +1269,7 @@ testRuntimeExtraction()
   .then(testDeliverySearchIncludesSubcollections)
   .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
   .then(testSMTPSendsOriginalEvenWhenWebsiteCopyExists)
+  .then(testSMTPFailureShowsMailerDiagnostic)
   .then(testWebsiteOpensDefaultBrowserOnMac)
   .then(testSMTPSettingsDoNotStoreSecrets)
   .then(testPythonPathRecovery)
