@@ -1125,6 +1125,7 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
   const oldLoad = plugin.loadDeliveries;
   const oldSave = plugin.saveDeliveries;
   const oldExec = plugin.exec;
+  const oldTag = plugin.tagDeliveredItem;
   const source = '/storage/Original Donoso.epub';
   const files = new Set([source,
     '/runtime/send-to-kindle/1-ITEM1-FILE1/Original Donoso.epub']);
@@ -1145,8 +1146,15 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
       throw new Error('PathUtils.join refuses an appended path containing a slash');
     return parts.join('/');
   };
-  plugin.loadDeliveries = async () => ({ format: 'kanzi.deliveries.v1', deliveries: [] });
+  const registry = { format: 'kanzi.deliveries.v1', deliveries: [{
+    route: 'web', status: 'pending', library_id: 1,
+    item_key: 'ITEM1', attachment_key: 'FILE1',
+    file_name: 'Original Donoso.epub',
+    file_path: '/runtime/send-to-kindle/1-ITEM1-FILE1/Original Donoso.epub',
+  }] };
+  plugin.loadDeliveries = async () => registry;
   plugin.saveDeliveries = async () => {};
+  plugin.tagDeliveredItem = async () => {};
   plugin.exec = async (_python, args) => {
     assert.equal(args[0], '/runtime/src/kindle_zotero_importer/delivery_mail.py');
     mailedPath = args[1];
@@ -1164,6 +1172,15 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
     assert.equal(result.record.file_name, 'Original Donoso.epub');
     assert.equal(copies.length, 0);
     assert.ok(files.has(source));
+    const second = await plugin.deliverAttachment({
+      itemID: 20, itemKey: 'ITEM1', libraryID: 1,
+      attachmentID: 21, attachmentKey: 'FILE1',
+    }, 'smtp', {
+      python: '/python', host: 'mail.privateemail.com', port: 465,
+      sender: 'reader@example.org', recipient: 'reader@kindle.com', tls: 'ssl',
+    });
+    assert.equal(second.alreadySent, true);
+    assert.equal(registry.deliveries.length, 2);
   } finally {
     bootstrapContext.Zotero = oldZotero;
     bootstrapContext.IOUtils = oldIO;
@@ -1173,6 +1190,7 @@ async function testSMTPSendsOriginalEvenWhenWebsiteCopyExists() {
     plugin.loadDeliveries = oldLoad;
     plugin.saveDeliveries = oldSave;
     plugin.exec = oldExec;
+    plugin.tagDeliveredItem = oldTag;
   }
 }
 
@@ -1214,6 +1232,28 @@ async function testSMTPFailureShowsMailerDiagnostic() {
     plugin.getProjectDir = oldProjectDir;
     plugin.loadDeliveries = oldLoad;
     plugin.exec = oldExec;
+  }
+}
+
+async function testConcurrentSendOfSameAttachmentIsSkipped() {
+  const original = plugin.deliverAttachmentOnce;
+  let release;
+  let runs = 0;
+  plugin.deliverAttachmentOnce = async () => {
+    runs++;
+    await new Promise(resolve => { release = resolve; });
+    return { destination: '/storage/book.pdf' };
+  };
+  const choice = { libraryID: 1, itemKey: 'ITEM1', attachmentKey: 'FILE1' };
+  try {
+    const first = plugin.deliverAttachment(choice, 'smtp');
+    const second = await plugin.deliverAttachment(choice, 'smtp');
+    assert.equal(second.alreadySending, true);
+    release();
+    await first;
+    assert.equal(runs, 1);
+  } finally {
+    plugin.deliverAttachmentOnce = original;
   }
 }
 
@@ -1353,6 +1393,7 @@ testRuntimeExtraction()
   .then(testWebsiteStagesOriginalNameAndReusesPendingCopy)
   .then(testSMTPSendsOriginalEvenWhenWebsiteCopyExists)
   .then(testSMTPFailureShowsMailerDiagnostic)
+  .then(testConcurrentSendOfSameAttachmentIsSkipped)
   .then(testDeliveredTagsOnlyAcceptedItemsAndBackfillsPriorSends)
   .then(testWebsiteOpensDefaultBrowserOnMac)
   .then(testSMTPSettingsDoNotStoreSecrets)

@@ -32,6 +32,14 @@ method using inline radio buttons:
   SMTP acceptance is **not** proof that Amazon delivered the book.
   SMTP reads the original Zotero attachment directly. It does not create a
   second staged file and is not blocked by copies from the website route.
+  Before sending, Kanzi checks its local delivery register for the same
+  library, Zotero item, and attachment. SMTP acceptance or USB-copy records
+  block subsequent sends of that attachment, including repeated clicks and
+  sends from another manager window. A website-staged file is not treated as
+  delivered. Kanzi cannot query the contents of an Amazon Kindle account or
+  verify that an accepted email arrived in the Kindle library; it only knows
+  what this Kanzi installation recorded. An accepted send is not repeated
+  automatically even if the attachment file is later changed.
   Kanzi tags the parent Zotero item `kindle` after SMTP acceptance; opening the
   manager also backfills this tag for earlier recorded SMTP sends. Website
   staging is not tagged as delivered.
@@ -40,6 +48,10 @@ method using inline radio buttons:
   every clipping under that title is dated after the send. Duplicate sends of
   the same attachment are safe; different attachments sharing a Kindle title
   remain unresolved for review. No title entry is required for routine sends.
+  Email is the default route in the manager. Email configuration, other
+  transfer methods, past website-staged copies, and sent-file history are
+  collapsed unless needed. Sent-file history deduplicates earlier repeats
+  without deleting the original delivery records.
 
 For Namecheap Private Email, Kanzi defaults to `mail.privateemail.com`,
 port `465`, SSL. In Private Email settings, enable SMTP under **Connect

@@ -585,6 +585,19 @@ var Kanzi = {
   },
 
   async deliverAttachment(choice, route, options = {}) {
+    const key = `${choice.libraryID}:${choice.itemKey}:${choice.attachmentKey}`;
+    this.deliveryInFlight ||= new Set();
+    if (this.deliveryInFlight.has(key))
+      return { alreadySending: true };
+    this.deliveryInFlight.add(key);
+    try {
+      return await this.deliverAttachmentOnce(choice, route, options);
+    } finally {
+      this.deliveryInFlight.delete(key);
+    }
+  },
+
+  async deliverAttachmentOnce(choice, route, options = {}) {
     const item = Zotero.Items.get(choice.itemID);
     const attachment = Zotero.Items.get(choice.attachmentID);
     if (!item || !attachment || attachment.parentItemID !== item.id ||
@@ -597,6 +610,15 @@ var Kanzi = {
     if (route === "usb" && ext !== "pdf")
       throw new Error("Direct USB transfer of EPUB is not supported; use Send to Kindle instead");
     const registry = await this.loadDeliveries();
+    if (route === "smtp" || route === "usb") {
+      const previous = [...registry.deliveries].reverse().find(entry =>
+        (entry.route === "smtp" || entry.route === "usb") &&
+        (entry.status === "pending" || entry.status === "confirmed") &&
+        entry.library_id === item.libraryID && entry.item_key === item.key &&
+        entry.attachment_key === attachment.key
+      );
+      if (previous) return { record: previous, destination: previous.file_path, alreadySent: true };
+    }
     if (route === "web") {
       const existing = registry.deliveries.find(entry =>
         entry.route === "web" && entry.status === "pending" &&
@@ -633,12 +655,15 @@ var Kanzi = {
       if (await IOUtils.exists(destination)) throw new Error(`Destination already exists: ${destination}`);
       await IOUtils.copy(source, destination);
     }
+    let smtpAccepted = false;
+    let receiptPath = "";
     try {
       if (route === "smtp") {
         const { host, port, sender, recipient, tls } = options;
         const receipt = this.artifactPath(
           `smtp-receipt-${Date.now()}-${Math.random().toString(36).slice(2)}.sent`
         );
+        receiptPath = receipt;
         const errorOutput = receipt + ".error.json";
         if (await IOUtils.exists(receipt)) throw new Error("Existing SMTP receipt; refusing to assume delivery");
         if (!host || !sender || !recipient || !Number.isInteger(Number(port)))
@@ -661,7 +686,7 @@ var Kanzi = {
         }
         if (!await IOUtils.exists(receipt))
           throw new Error("SMTP send did not complete; check your SMTP settings and OS keyring");
-        await IOUtils.remove(receipt).catch(() => {});
+        smtpAccepted = true;
       }
       const record = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -671,6 +696,7 @@ var Kanzi = {
       };
       registry.deliveries.push(record);
       await this.saveDeliveries(registry);
+      if (receiptPath) await IOUtils.remove(receiptPath).catch(() => {});
       let tagWarning = "";
       try {
         await this.tagDeliveredItem(record);
@@ -681,6 +707,10 @@ var Kanzi = {
       }
       return { record, destination, tagWarning };
     } catch (error) {
+      if (smtpAccepted) throw new Error(
+        "SMTP accepted the file, but Kanzi could not record the send. Do not retry: " +
+        (error.message || error)
+      );
       throw error;
     }
   },
