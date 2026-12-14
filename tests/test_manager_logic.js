@@ -6,6 +6,11 @@ const bootstrapContext = {};
 vm.runInNewContext(fs.readFileSync('plugin/bootstrap.js', 'utf8'), bootstrapContext);
 const plugin = bootstrapContext.Kanzi;
 const maintainImportedAnnotations = plugin.maintainImportedAnnotations;
+const managerHTML = fs.readFileSync('plugin/manager.html', 'utf8');
+assert.ok(managerHTML.includes("this.plugin.deliverAttachment(choice, 'smtp', options)"));
+assert.ok(!managerHTML.includes("name = 'delivery-route'"));
+assert.ok(!managerHTML.includes("delivery-other-routes"));
+assert.ok(!managerHTML.includes("delivery-web-register"));
 
 assert.equal(plugin.deliveryFileName('/Users/reader/Zotero/storage/ABC/Donoso - The Obscene Bird of Night.epub'),
   'Donoso - The Obscene Bird of Night.epub');

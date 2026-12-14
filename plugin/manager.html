@@ -346,24 +346,19 @@
       async sendDeliveries() {
         const button = document.getElementById('delivery-send');
         const status = document.getElementById('delivery-status');
-        const route = document.querySelector('input[name="delivery-route"]:checked')?.value;
         const choices = [...this.deliverySelection.values()];
         if (!choices.length) { status.textContent = 'Select at least one item.'; return; }
         const options = {};
-        if (route === 'usb') {
-          options.root = document.getElementById('delivery-usb-root').value.trim();
-          if (!options.root) { status.textContent = 'Enter the mounted Kindle root path below USB.'; return; }
-        } else if (route === 'smtp') {
-          for (const key of ['host', 'port', 'sender', 'recipient'])
-            options[key] = document.getElementById(`delivery-${key}`).value.trim();
-          options.tls = document.querySelector('input[name="delivery-tls"]:checked')?.value || 'ssl';
-          options.python = this.settings.pythonPath;
-          try {
-            this.data.smtpSettings = await this.plugin.saveSMTPSettings(options);
-          } catch (error) {
-            status.textContent = error.message || String(error);
-            return;
-          }
+        for (const key of ['host', 'port', 'sender', 'recipient'])
+          options[key] = document.getElementById(`delivery-${key}`).value.trim();
+        options.tls = document.querySelector('input[name="delivery-tls"]:checked')?.value || 'ssl';
+        options.python = this.settings.pythonPath;
+        try {
+          this.data.smtpSettings = await this.plugin.saveSMTPSettings(options);
+        } catch (error) {
+          document.getElementById('delivery-email-settings').open = true;
+          status.textContent = error.message || String(error);
+          return;
         }
         button.disabled = true;
         const results = [];
@@ -373,26 +368,24 @@
         try {
           for (const choice of choices) {
             try {
-              const result = await this.plugin.deliverAttachment(choice, route, options);
+              const result = await this.plugin.deliverAttachment(choice, 'smtp', options);
               if (result.alreadySent || result.alreadySending) {
                 skipped++;
                 results.push(`${choice.title}: ${result.alreadySending ? 'Already sending' : 'Already sent — no duplicate sent'}`);
                 continue;
               }
               sent++;
-              results.push(`${route === 'smtp' ? 'SMTP accepted' : result.reused ? 'Already staged' : 'Prepared'} · ${result.record.file_name}`);
+              results.push(`SMTP accepted · ${result.record.file_name}`);
               if (result.tagWarning) results.push(result.tagWarning);
             } catch (e) {
               failed++;
               results.push(`Failed ${choice.itemKey}: ${e.message || e}`);
             }
           }
-          status.textContent = `${sent} ${route === 'smtp' ? 'accepted by SMTP' : 'prepared'}, ${skipped} skipped, ${failed} failed.\n` +
+          status.textContent = `${sent} accepted by SMTP · ${skipped} already sent · ${failed} failed\n` +
             results.join('\n') + (sent === 0
-              ? '\n\nNo new files sent.'
-              : route === 'web'
-                ? '\n\nFiles are staged, NOT uploaded. Click “Reveal file” below, then upload each file yourself on Amazon’s Send to Kindle website.'
-                : '\n\nKanzi tagged sent Zotero items “kindle”. When you import clippings, it will use the sent attachment for unambiguous title matches; only ambiguous titles need review.');
+              ? '\nNo new files sent.'
+              : '\nSMTP acceptance does not confirm Amazon delivery.');
           this.data.deliveries = await this.plugin.loadDeliveries();
           for (const choice of choices) {
             const key = `${choice.libraryID}:${choice.itemKey}`;
@@ -409,45 +402,24 @@
         const area = document.getElementById('delivery-register');
         if (!area) return;
         area.textContent = '';
-        const webArea = document.getElementById('delivery-web-register');
-        if (webArea) webArea.textContent = '';
         const records = [...(this.data.deliveries?.deliveries || [])].reverse();
-        const seenWeb = new Set();
-        for (const record of records) {
-          if (record.route !== 'web' || !webArea) continue;
-          const key = `${record.library_id}:${record.item_key}:${record.attachment_key}`;
-          if (seenWeb.has(key)) continue;
-          seenWeb.add(key);
-          const row = document.createElement('div');
-          row.className = 'notice';
-          row.textContent = `${record.file_name} · staged, not uploaded `;
-          const reveal = document.createElement('button');
-          reveal.textContent = 'Reveal file';
-          reveal.addEventListener('click', () => this.plugin.revealFile(record.file_path));
-          row.appendChild(reveal);
-          webArea.appendChild(row);
-        }
         const seen = new Set();
         for (const record of records) {
-          if (record.route !== 'smtp' && record.route !== 'usb') continue;
+          if (record.route !== 'smtp') continue;
           const key = `${record.library_id}:${record.item_key}:${record.attachment_key}`;
           if (seen.has(key)) continue;
           seen.add(key);
           const row = document.createElement('div');
           row.className = 'notice';
           const info = document.createElement('div');
-          info.textContent = `${record.file_name} · ${record.route === 'smtp' ? 'SMTP accepted' : 'copied to USB'}${record.kindle_title ? ` · ${record.kindle_title}` : ''}`;
+          info.textContent = `${record.file_name} · SMTP accepted${record.kindle_title ? ` · ${record.kindle_title}` : ''}`;
           row.appendChild(info);
           if (record.status !== 'confirmed') {
-            let controls = row;
-            if (record.route === 'smtp') {
-              const details = document.createElement('details');
-              const summary = document.createElement('summary');
-              summary.textContent = 'Fix title match (only if needed)';
-              details.appendChild(summary);
-              row.appendChild(details);
-              controls = details;
-            }
+            const controls = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = 'Fix title match (only if needed)';
+            controls.appendChild(summary);
+            row.appendChild(controls);
             const input = document.createElement('input');
             input.placeholder = 'Exact title from My Clippings.txt';
             const button = document.createElement('button');
@@ -2743,59 +2715,13 @@
         deliveryElement('div', 'delivery-results');
         deliveryElement('h2', null, 'Selected items');
         deliveryElement('div', 'delivery-selection');
-        const routeOptions = deliveryElement('div', 'delivery-routes');
-        const emailLabel = deliveryElement('label', null, null, routeOptions);
-        const emailRadio = deliveryElement('input', null, null, emailLabel);
-        emailRadio.type = 'radio';
-        emailRadio.name = 'delivery-route';
-        emailRadio.value = 'smtp';
-        emailRadio.checked = true;
-        emailRadio.style.width = 'auto';
-        emailLabel.appendChild(document.createTextNode(' Email to Kindle'));
-        emailRadio.addEventListener('change', () => {
-          deliveryTab.querySelector('#delivery-usb').style.display = 'none';
-          deliveryTab.querySelector('#delivery-website-actions').style.display = 'none';
-          deliveryTab.querySelector('#delivery-send').textContent = 'Send selected to Kindle';
-        });
-        const otherRoutes = deliveryElement('details', 'delivery-other-routes');
-        deliveryElement('summary', null, 'Other methods (USB / manual website upload)', otherRoutes);
-        for (const [value, label] of [['usb','USB (PDF only)'], ['web','Stage for manual website upload']]) {
-          const field = deliveryElement('label', null, null, otherRoutes);
-          const radio = deliveryElement('input', null, null, field);
-          radio.type = 'radio';
-          radio.name = 'delivery-route';
-          radio.value = value;
-          radio.style.width = 'auto';
-          field.appendChild(document.createTextNode(` ${label}`));
-          radio.addEventListener('change', () => {
-            deliveryTab.querySelector('#delivery-usb').style.display = value === 'usb' ? 'block' : 'none';
-            deliveryTab.querySelector('#delivery-website-actions').style.display = value === 'web' ? 'block' : 'none';
-            deliveryTab.querySelector('#delivery-send').textContent =
-              value === 'web' ? 'Stage selected files' : 'Copy selected PDFs to USB';
-          });
-        }
-        const websiteActions = deliveryElement('div', 'delivery-website-actions', null, otherRoutes);
-        websiteActions.style.display = 'none';
-        deliveryElement('div', null, 'This only stages a copy; you must upload it yourself.', websiteActions).className = 'muted';
-        const openWebsite = deliveryElement('button', 'delivery-open-website', 'Open Amazon Send to Kindle', websiteActions);
-        openWebsite.addEventListener('click', async () => {
-          const status = document.getElementById('delivery-status');
-          try {
-            await this.plugin.openSendToKindleWebsite();
-            status.textContent = 'Asked your default browser to open Amazon. You must upload the staged files yourself.';
-          } catch (error) {
-            status.textContent = `Could not open Amazon: ${error.message || error}. Use the link below instead.`;
-          }
-        });
-        const websiteLink = deliveryElement('a', 'delivery-website-link', 'https://www.amazon.com/sendtokindle/', websiteActions);
-        websiteLink.href = 'https://www.amazon.com/sendtokindle/';
-        websiteLink.style.display = 'block';
-        websiteLink.style.margin = '8px 0';
-        const usbOptions = deliveryElement('div', 'delivery-usb', null, otherRoutes);
-        usbOptions.style.display = 'none';
-        const usbField = deliveryElement('label', null, 'Mounted Kindle root path', usbOptions);
-        deliveryElement('input', 'delivery-usb-root', null, usbField).placeholder = '/Volumes/Kindle';
+        const target = deliveryElement('div', 'delivery-target');
+        target.className = 'muted';
+        target.textContent = this.data.smtpSettings?.recipient
+          ? `To ${this.data.smtpSettings.recipient}`
+          : 'Set up your Kindle email address below before sending.';
         const emailSettings = deliveryElement('details', 'delivery-email-settings');
+        emailSettings.open = !this.data.smtpSettings?.recipient;
         deliveryElement('summary', null, 'Email settings', emailSettings);
         const smtpOptions = deliveryElement('div', 'delivery-smtp', null, emailSettings);
         for (const [id, label, placeholder, type] of [
@@ -2830,6 +2756,7 @@
           settings.tls = document.querySelector('input[name="delivery-tls"]:checked')?.value || 'ssl';
           try {
             this.data.smtpSettings = await this.plugin.saveSMTPSettings(settings);
+            target.textContent = `To ${this.data.smtpSettings.recipient}`;
             document.getElementById('delivery-status').textContent =
               'Email settings saved. No email was sent. Store the app password in macOS Keychain before sending.';
           } catch (error) {
@@ -2862,9 +2789,6 @@
         deliveryElement('summary', null, 'Sent files (Kanzi history)', history);
         deliveryElement('div', null, 'SMTP acceptance is not proof of delivery to your Kindle. Kanzi cannot read Amazon’s library.', history).className = 'muted';
         deliveryElement('div', 'delivery-register', null, history);
-        const staged = deliveryElement('details', 'delivery-staged', null, otherRoutes);
-        deliveryElement('summary', null, 'Previously staged website files', staged);
-        deliveryElement('div', 'delivery-web-register', null, staged);
         root.appendChild(deliveryTab);
         deliveryTab.querySelector('#delivery-find').addEventListener('click', () => this.searchDeliveries());
         for (const field of ['delivery-search', 'delivery-collection'])
