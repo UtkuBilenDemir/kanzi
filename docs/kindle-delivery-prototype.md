@@ -35,11 +35,8 @@ recorded attachment only if all clippings under that title are dated after
 the send. Ambiguous or older entries remain for review; routine sends need
 no manual Kindle-title entry.
 
-For Namecheap Private Email, Kanzi defaults to `mail.privateemail.com`,
-port `465`, SSL. In Private Email settings, enable SMTP under **Connect
-third-party apps** and create an application password for the sender mailbox.
 In Amazon **Manage Your Content and Devices > Preferences > Personal Document
-Settings**, find your `@kindle.com` address and approve the Private Email
+Settings**, find your `@kindle.com` address and approve your sending email
 sender. Enter both addresses in Kanzi and click **Save email settings**; this
 persists only non-secret fields. Then save the app password separately using
 **Save app password in Keychain**. Do a single small test send
