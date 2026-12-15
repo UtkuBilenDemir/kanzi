@@ -12,6 +12,8 @@ This is a hybrid Zotero plugin wrapper around the current Python importer. Zoter
 
 The XPI contains the importer Python source. On startup it extracts that source into the Zotero profile, where it keeps private mappings and generated audit artifacts. Python 3.11 or newer must be installed on the host; PDF positioning also requires Poppler (`pdftotext`, `pdftohtml`, and `pdfinfo`) and optionally uses `qpdf` for encrypted files. The plugin uses `match-overrides.json` there as the persistent source of title mappings and ignored titles.
 
+The **Send to Kindle** tab sends selected PDFs/EPUBs by SMTP using an app password in the OS keyring (`keyring` must be installed in the configured Python). It skips attachments already present in its local SMTP acceptance history; it cannot check Amazon's Kindle library or guarantee delivery. See the [main README](../README.md#send-to-kindle-by-email) for setup and limitations.
+
 ## Build XPI
 
 From the repository root:

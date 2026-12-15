@@ -1,9 +1,9 @@
-# Kindle delivery prototype (feature/kindle-delivery)
+# Kindle delivery design and limitations
 
-This is an experimental branch, not a published release. Build with
+The Send to Kindle email workflow ships in Kanzi 0.8.0. Build with
 `python scripts/build_plugin.py` and install `dist/kanzi.xpi` in Zotero.
-Keep a backup of the Zotero profile before testing. Do not test delivery to
-important books first.
+Keep a backup of the Zotero profile before testing. Verify with a
+non-critical book before bulk delivery.
 
 ## Workflow
 
@@ -53,21 +53,19 @@ correction, expand the relevant sent-file entry. Recheck all clippings to
 reconsider existing entries.
 Files keep their original Zotero attachment filenames (no Zotero keys or
 timestamps in the visible file name). Kanzi stores the Zotero keys in its
-delivery register instead. Files with the same name from different items are
-staged in separate directories; Kanzi does not overwrite an existing Kindle
-file. Previously staged files are not renamed or removed automatically.
+delivery register instead. Files previously staged by the removed website
+option are not renamed or removed automatically.
 
 ## Known limits
 
 - Kindle exports a display title in My Clippings, not a stable Zotero or
   Kindle document ID. Amazon may change the title during conversion. No
   automatic destination guarantee is possible *before* verifying that title.
-- The website route is a handoff, not an API integration. SMTP needs an
-  Amazon-approved sender and may be blocked by mail-provider attachment limits.
+- SMTP needs an Amazon-approved sender and may be blocked by mail-provider
+  attachment limits. The removed website route only staged files for upload.
 - Citekey searching relies on Kanzi's latest Zotero index; run an import to
   refresh it after changing Better BibTeX citekeys.
 - Delivery records are local to this Zotero profile. Back up `deliveries.json`
   with your Kanzi runtime state.
-- No automatic Kindle detection, file-format conversion for USB, or tracking
-  delivery acknowledgements is implemented. Manual testing in Zotero and on
-  a physical Kindle is required before merging.
+- No remote Kindle inventory check or Amazon delivery acknowledgement is
+  available. SMTP acceptance alone does not confirm Amazon delivery.

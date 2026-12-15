@@ -13,7 +13,7 @@ Import Kindle `My Clippings.txt` highlights into Zotero as native annotations, d
 
 # Install
 
-1. Download `kanzi.xpi` from [Releases](https://github.com/UtkuBilenDemir/kanzi/releases) (latest `0.7.3`).
+1. Download `kanzi.xpi` from [Releases](https://github.com/UtkuBilenDemir/kanzi/releases) (latest `0.8.0`).
 2. In Zotero: `Tools` → `Plugins` → `gear` → `Install Plugin From File…` → pick the `.xpi` → restart Zotero.
 3. `Tools` → `Kanzi…` to open the manager.
 
@@ -65,6 +65,16 @@ qpdf --version  # Optional
 
 Your choices are saved in `match-overrides.json` in Kanzi's private runtime folder inside your Zotero profile. Back it up or delete an entry to undo a mapping; it is excluded from Git because it contains your document titles.
 
+# Send to Kindle by email
+
+The **Send to Kindle** tab sends your selected Zotero PDF/EPUB attachments directly to your Kindle email address. Search by title, tag, citekey or collection/subcollection, select items across searches, and choose the exact attachment under **Selected items**. Click **Send selected to Kindle**. Its original Zotero filename is preserved. Kanzi adds the `kindle` tag to the parent Zotero item after SMTP acceptance; opening the tab also tags items from earlier recorded SMTP sends.
+
+Open **Email settings** once to enter your SMTP host, port, approved sender address, Kindle `@kindle.com` address and TLS mode. The Python interpreter configured in Kanzi must have [`keyring`](https://pypi.org/project/keyring/) installed and an available operating-system keyring backend. For Namecheap Private Email, use `mail.privateemail.com`, port `465`, SSL; enable SMTP under **Connect third-party apps** and create an application password. In [Amazon Personal Document Settings](https://www.amazon.com/sendtokindle/email), find your Kindle address and approve your sender. Enter the app password in Kanzi and choose **Save app password in Keychain**; it is not saved in Kanzi's settings or passed on a process command line. The password control has been tested with macOS Keychain; other keyring backends have not been verified for this release.
+
+Kanzi checks its **local sent-file history** before sending. It skips an attachment already recorded as SMTP-accepted (or copied to USB in an earlier build), and blocks repeated clicks while a send is running. It **cannot inspect Amazon's Kindle library** or confirm that Amazon delivered an SMTP-accepted file. A file sent outside Kanzi will not appear in its history. Changing a file without changing its Zotero attachment identity does not authorize an automatic resend.
+
+For later `My Clippings.txt` imports, Kanzi automatically links an unambiguous exact title/filename match to the attachment it sent, provided all clippings under that title are dated after the send. Ambiguous or older entries remain for review; there is no routine Kindle-title entry after sending. USB and website staging are no longer in the sending menu; previously staged files and records remain untouched.
+
 # Coloured highlights
 
 You can specify the colour of your highlights while writing the note by adding a bracket at the start.
@@ -89,7 +99,8 @@ Both `[o]` and `[orange]` work, case is not sensitive, and space after the brack
 # Safety
 
 * Kanzi never writes `zotero.sqlite` directly and never deletes your files. It only reads the database and writes annotations through Zotero's own APIs.
-* Preparing a review changes nothing. Things are written to Zotero only after you press Apply, and only the rows you ticked.
+* Preparing an annotation review changes nothing. Annotations are written to Zotero only after you press Apply, and only for the rows you ticked.
+* Sending to Kindle is a separate, explicit action: the `kindle` tag is written after SMTP acceptance, not during annotation review.
 * Removals and automatic cleanups only ever touch annotations tagged `kindle-import`. Your manual annotations are left alone.
 
 # Tips
